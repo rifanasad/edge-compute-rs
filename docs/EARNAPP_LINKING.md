@@ -32,6 +32,22 @@ No implementation may:
 - modify or bypass security checks in the official EarnApp software;
 - claim EarnApp earnings based on local task execution or a self-hosted controller response.
 
+## Community-observed URL shape (not an official API contract)
+
+An unofficial Docker wrapper's public README documents a URL shaped like
+`https://earnapp.com/r/sdk-node-MY_UUID` and says its node ID is stored locally
+at `/etc/earnapp/uuid`. This is useful forensic context, but it is not an
+EarnApp/Bright Data specification and does not prove that the route, identifier
+format, or registration semantics remain supported.
+
+The current official interface remains the documented `earnapp register`
+command. Do not treat the community URL pattern as a supported way to create,
+claim, or impersonate a custom provider device. The URL is only a browser
+registration step; it does not establish that a Rust worker is authenticated,
+eligible for CPU/GPU tasks, accepted by the provider, or entitled to credits.
+
+Reference: [TrakkDev/earnapp_docker (unofficial)](https://github.com/TrakkDev/earnapp_docker).
+
 ## Authorization gate
 
 The current EarnApp User Agreement (publication/effective date shown as December 2, 2026) says users may not use EarnApp when they are developing a competing product and intend to access EarnApp for competitive purposes. It also prohibits attempts to bypass security/usage controls, unauthorized modification of Bright Data software, impersonation, forged identifiers, and fraudulent manipulation of credits.
