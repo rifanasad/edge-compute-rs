@@ -62,11 +62,23 @@ Build a browser URL from an existing device ID:
 ~~~
 
 The command is deliberately offline and applies only to an existing **bandwidth** device ID. It validates the supplied ID and formats
-`https://earnapp.com/r/{node_id}`. It does not contact EarnApp, create an
-identity, authenticate, register a device, or prove that EarnApp accepts this
-URL shape. The legacy `earnapp-link` command remains an alias. This helper does
-not generate a CPU/GPU registration URL; that flow and identifier format are
-not established by this project.
+`https://earnapp.com/r/{node_id}`. The legacy `earnapp-link` command remains
+an alias.
+
+The Windows installer audit also established a separate account-link format
+for an existing Windows app ID used by the CPU/GPU-capable desktop client:
+
+~~~sh
+./target/release/edge-compute earnapp-windows-device-link \
+  --device-id sdk-win-0123456789abcdef0123456789abcdef
+~~~
+
+This command accepts only an existing `sdk-win-` ID. Windows 1.764.57 passes
+that same ID to its distributed-compute SDK, but the official app provisions
+the installation before opening its account-link URL. The Rust formatter does
+not create or provision the ID, contact EarnApp, authenticate, register a
+device, or prove server acceptance. It does not establish CPU/GPU support on
+Linux. See [docs/EARNAPP_LINKING.md](docs/EARNAPP_LINKING.md).
 
 ## Commands
 
@@ -164,17 +176,23 @@ checks the downloaded file against the SHA-256 below before extraction:
 f2b73c252041d93452eaa08498ae3ff1f2c0b1c4e2d937caf560ef948808ba7c
 ```
 
-The workflow uploads only text metadata (file inventory, SHA-256 hashes, PE
-types/import names, and keyword counts), not the vendor executables. It never
-runs the installer or extracted binaries. The direct URL must be publicly
-accessible to GitHub-hosted runners and must return the exact file matching
-that digest. A normal push only checks that the NSIS extraction tools are
-available; the manual workflow dispatch performs the extraction.
+The installer file was recovered from the conversation Library, checksum
+verified, and extracted offline without executing it. The payload includes
+the native distributed-compute SDK and GenAI helper. GitHub Actions built the
+NSIS extractor and a self-contained ILSpy decompiler; only tooling and audit
+metadata are stored as artifacts, not vendor executables. Static analysis
+established the Windows account-link and CPU/GPU SDK identity relationship
+described in docs/EARNAPP_LINKING.md.
 
 ## Current limitations
 
 This is an independent compute-worker foundation, not a feature-complete EarnApp replacement.
 
-The Windows installer available for audit is an NSIS package whose compressed payload has not yet been extracted and verified. No claim is made that Windows private task types, endpoints, SDKs, CUDA/DirectML bootstrap, model packages, bandwidth relay, EarnApp account linking or earnings reporting have been ported.
+The Windows 1.764.57 payload has been extracted and statically inspected.
+The Rust project has not ported the proprietary distributed-compute worker,
+its WebSocket protocol, private provisioning flow, CUDA/DirectML bootstrap, or
+EarnApp task/earnings reporting. The inspected Linux 1.665.73 Node worker uses
+sdk-node- IDs for its bandwidth peer; it is not evidence of a Linux CPU/GPU
+compute worker.
 
 The ONNX binding is optional and uses the ort Rust wrapper. The native runtime and compatible execution-provider dependencies must be installed separately. Actual model inference has not yet been verified against an installed native runtime and a known-good ONNX model on target hardware.
