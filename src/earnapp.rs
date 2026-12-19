@@ -1,9 +1,8 @@
-//! Local construction of a candidate EarnApp bandwidth-device browser-registration URL.
+//! Offline construction of candidate EarnApp device account-link URLs.
 //!
-//! This module performs no network requests and does not authenticate or register
-//! a device. It only validates an existing bandwidth-device identifier and formats the
-//! community-observed URL shape for a user to inspect and open themselves. It
-//! does not create or register a CPU/GPU device.
+//! The module formats existing Bandwidth IDs and existing Windows app IDs.
+//! It performs no network requests, does not create or provision an identity,
+//! and does not authenticate or register a device.
 
 use anyhow::{bail, Result};
 use url::Url;
