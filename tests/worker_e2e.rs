@@ -231,4 +231,3 @@ async fn worker_retries_a_persisted_result_after_transient_controller_failure() 
         .join()
         .expect("mock controller thread should complete");
 }
-
