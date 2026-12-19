@@ -58,7 +58,9 @@ pub fn windows_device_registration_url(device_id: &str) -> Result<Url> {
         bail!("Windows device ID suffix must contain exactly 32 hexadecimal characters");
     }
 
-    Ok(Url::parse(&format!("{REGISTRATION_URL_PREFIX}{device_id}"))?)
+    Ok(Url::parse(&format!(
+        "{REGISTRATION_URL_PREFIX}{device_id}"
+    ))?)
 }
 
 #[cfg(test)]
@@ -86,7 +88,6 @@ mod tests {
         );
     }
 
-
     #[test]
     fn builds_candidate_windows_device_link_for_existing_windows_id() {
         let url = windows_device_registration_url("sdk-win-0123456789abcdef0123456789abcdef")
@@ -99,33 +100,25 @@ mod tests {
 
     #[test]
     fn rejects_bandwidth_ids_for_windows_compute_link() {
-        assert!(windows_device_registration_url(
-            "sdk-android-d804509c27e2491bb425a9e24fa6b36c"
-        )
-        .is_err());
-        assert!(windows_device_registration_url(
-            "sdk-node-0123456789abcdef0123456789abcdef"
-        )
-        .is_err());
+        assert!(
+            windows_device_registration_url("sdk-android-d804509c27e2491bb425a9e24fa6b36c")
+                .is_err()
+        );
+        assert!(
+            windows_device_registration_url("sdk-node-0123456789abcdef0123456789abcdef").is_err()
+        );
     }
 
     #[test]
     fn rejects_invalid_windows_id_shapes() {
         assert!(windows_device_registration_url("sdk-win-0123456789abcdef").is_err());
+        assert!(windows_device_registration_url("sdk-win-0123456789abcdef0123456789abcg").is_err());
         assert!(
-            windows_device_registration_url("sdk-win-0123456789abcdef0123456789abcg").is_err()
+            windows_device_registration_url("sdk-win-0123456789abcdef0123456789abcdef/extra")
+                .is_err()
         );
         assert!(
-            windows_device_registration_url(
-                "sdk-win-0123456789abcdef0123456789abcdef/extra"
-            )
-            .is_err()
-        );
-        assert!(
-            windows_device_registration_url(
-                " sdk-win-0123456789abcdef0123456789abcdef"
-            )
-            .is_err()
+            windows_device_registration_url(" sdk-win-0123456789abcdef0123456789abcdef").is_err()
         );
     }
 
