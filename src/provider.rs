@@ -137,6 +137,13 @@ impl Outbox {
         if write_result.is_err() {
             let _ = fs::remove_file(&temporary);
         }
+        if write_result.is_ok() {
+            info!(
+                task_id = %outcome.task_id,
+                result_bytes = bytes.len(),
+                "task result persisted to local outbox"
+            );
+        }
         write_result
     }
 
@@ -268,15 +275,31 @@ async fn register(
     registration: &RegistrationRequest,
 ) -> Result<RegistrationResponse> {
     let url = endpoint(base, &["v1", "worker", "register"])?;
+    let body = serde_json::to_vec(registration)?;
+    let request_bytes = body.len();
+    let started = Instant::now();
     let response = client
         .post(url)
         .bearer_auth(token)
-        .json(registration)
+        .header(reqwest::header::CONTENT_TYPE, "application/json")
+        .body(body)
         .send()
-        .await?
+        .await?;
+    let status = response.status();
+    let response = response
         .error_for_status()
         .context("controller registration failed")?;
-    decode_json(response, MAX_TASK_BODY_BYTES, "registration response").await
+    let (registration, response_bytes) =
+        decode_json_counted(response, MAX_TASK_BODY_BYTES, "registration response").await?;
+    info!(
+        stage = "register",
+        http_status = status.as_u16(),
+        request_bytes,
+        response_bytes,
+        elapsed_ms = started.elapsed().as_millis(),
+        "worker protocol exchange"
+    );
+    Ok(registration)
 }
 
 struct Session<'a> {
@@ -325,7 +348,18 @@ async fn run_session(session: Session<'_>, shutdown: &mut watch::Receiver<bool>)
 
         match fetch_next_task(client, base, token, worker_id).await? {
             Some(task) => {
+                let task_id = task.id.clone();
+                let task_kind = task.kind.clone();
                 let outcome = execute_task(worker_id, task).await;
+                info!(
+                    task_id = %task_id,
+                    task_kind = %task_kind,
+                    outcome = %outcome.status,
+                    backend = ?outcome.backend,
+                    execution_ms = outcome.elapsed_ms,
+                    result_bytes = serde_json::to_vec(&outcome)?.len(),
+                    "task execution finished"
+                );
                 outbox.persist(&outcome)?;
                 flush_outbox(client, base, token, outbox).await?;
             }
@@ -345,14 +379,29 @@ async fn send_heartbeat(client: &Client, base: &Url, token: &str, worker_id: &st
         "agent_version": env!("CARGO_PKG_VERSION"),
         "device": system::snapshot()?,
     });
-    client
+    let body = serde_json::to_vec(&heartbeat)?;
+    let request_bytes = body.len();
+    let started = Instant::now();
+    let response = client
         .post(heartbeat_url)
         .bearer_auth(token)
-        .json(&heartbeat)
+        .header(reqwest::header::CONTENT_TYPE, "application/json")
+        .body(body)
         .send()
-        .await?
+        .await?;
+    let status = response.status();
+    let response_bytes = response.content_length().unwrap_or(0);
+    response
         .error_for_status()
         .context("heartbeat request failed")?;
+    info!(
+        stage = "heartbeat",
+        http_status = status.as_u16(),
+        request_bytes,
+        response_bytes_declared = response_bytes,
+        elapsed_ms = started.elapsed().as_millis(),
+        "worker protocol exchange"
+    );
     Ok(())
 }
 
@@ -360,14 +409,31 @@ async fn flush_outbox(client: &Client, base: &Url, token: &str, outbox: &Outbox)
     for path in outbox.pending_paths()? {
         let outcome = outbox.load(&path)?;
         let url = endpoint(base, &["v1", "worker", "tasks", &outcome.task_id, "result"])?;
-        client
+        let body = serde_json::to_vec(&outcome)?;
+        let request_bytes = body.len();
+        let started = Instant::now();
+        let response = client
             .post(url)
             .bearer_auth(token)
-            .json(&outcome)
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .body(body)
             .send()
-            .await?
+            .await?;
+        let status = response.status();
+        let response_bytes = response.content_length().unwrap_or(0);
+        response
             .error_for_status()
             .with_context(|| format!("result submission failed for task {}", outcome.task_id))?;
+        info!(
+            stage = "result_submit",
+            task_id = %outcome.task_id,
+            outcome = %outcome.status,
+            http_status = status.as_u16(),
+            request_bytes,
+            response_bytes_declared = response_bytes,
+            elapsed_ms = started.elapsed().as_millis(),
+            "worker protocol exchange"
+        );
         outbox.acknowledge(&path)?;
         info!(task_id = %outcome.task_id, "task result acknowledged by controller");
     }
@@ -382,14 +448,35 @@ async fn fetch_next_task(
 ) -> Result<Option<TaskEnvelope>> {
     let mut url = endpoint(base, &["v1", "worker", "tasks", "next"])?;
     url.query_pairs_mut().append_pair("worker_id", worker_id);
+    let started = Instant::now();
     let response = client.get(url).bearer_auth(token).send().await?;
-    if response.status() == StatusCode::NO_CONTENT {
+    let status = response.status();
+    if status == StatusCode::NO_CONTENT {
+        info!(
+            stage = "task_poll",
+            http_status = status.as_u16(),
+            request_bytes = 0,
+            response_bytes = 0,
+            elapsed_ms = started.elapsed().as_millis(),
+            "worker protocol exchange"
+        );
         return Ok(None);
     }
     let response = response
         .error_for_status()
         .context("task endpoint returned an error")?;
-    let task: TaskEnvelope = decode_json(response, MAX_TASK_BODY_BYTES, "task envelope").await?;
+    let (task, response_bytes): (TaskEnvelope, usize) =
+        decode_json_counted(response, MAX_TASK_BODY_BYTES, "task envelope").await?;
+    info!(
+        stage = "task_poll",
+        http_status = status.as_u16(),
+        request_bytes = 0,
+        response_bytes,
+        task_id = %task.id,
+        task_kind = %task.kind,
+        elapsed_ms = started.elapsed().as_millis(),
+        "worker protocol exchange"
+    );
     if task.id.is_empty()
         || task.id.len() > 128
         || !task
@@ -402,11 +489,11 @@ async fn fetch_next_task(
     Ok(Some(task))
 }
 
-async fn decode_json<T: for<'de> Deserialize<'de>>(
+async fn decode_json_counted<T: for<'de> Deserialize<'de>>(
     mut response: Response,
     limit: usize,
     description: &str,
-) -> Result<T> {
+) -> Result<(T, usize)> {
     if response
         .content_length()
         .is_some_and(|length| length > limit as u64)
@@ -421,7 +508,9 @@ async fn decode_json<T: for<'de> Deserialize<'de>>(
         }
         bytes.extend_from_slice(&chunk);
     }
-    serde_json::from_slice(&bytes).with_context(|| format!("invalid {description}"))
+    let byte_count = bytes.len();
+    let value = serde_json::from_slice(&bytes).with_context(|| format!("invalid {description}"))?;
+    Ok((value, byte_count))
 }
 
 async fn sleep_or_shutdown(shutdown: &mut watch::Receiver<bool>, duration: Duration) -> bool {

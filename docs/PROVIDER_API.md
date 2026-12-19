@@ -110,6 +110,19 @@ Success response body from worker:
 
 Unsupported or invalid task types are reported as rejected. A controller must treat task IDs idempotently and must not issue duplicate settlement for a retried result submission.
 
+## Worker-side handoff telemetry
+
+The worker emits structured `info` events for each protocol stage:
+
+- `register`: request/response bytes and elapsed time.
+- `heartbeat`: request bytes, declared response bytes and elapsed time.
+- `task_poll`: status, task ID/type when assigned, received payload bytes and elapsed time.
+- `task execution finished`: task ID/type, outcome, backend, execution time and serialized result size.
+- `result_submit`: task ID, outcome, HTTP status, request bytes, declared response bytes and elapsed time.
+- `task result persisted to local outbox` and `task result acknowledged by controller`: durable queue lifecycle.
+
+Logs deliberately exclude bearer tokens, cookies, full task payloads, input tensors and result tensors. A successful result-submission HTTP response followed by outbox acknowledgement proves delivery to this configured controller only; it does not prove acceptance by another provider or credit settlement.
+
 ## Security properties
 
 - No remote shell or arbitrary command execution.
