@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   test:
@@ -17,6 +17,18 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+      - name: Generate reproducible dependency lockfile
+        run: cargo generate-lockfile
+      - name: Commit updated dependency lockfile on main
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          if ! git diff --quiet -- Cargo.lock; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add Cargo.lock
+            git commit -m "build: update Cargo.lock"
+            git push
+          fi
       - name: Verify format
         run: cargo fmt --all -- --check
       - name: Clippy
@@ -25,6 +37,10 @@ jobs:
         run: cargo test --locked --all-targets
       - name: Check optional GPU backend
         run: cargo check --locked --features gpu-wgpu
+      - name: Check optional ONNX CPU runtime
+        run: cargo check --locked --features onnx-runtime
+      - name: Check optional ONNX CUDA runtime adapter
+        run: cargo check --locked --features onnx-cuda
 
   aarch64:
     runs-on: ubuntu-latest
@@ -46,3 +62,8 @@ jobs:
           CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
           CC_aarch64_unknown_linux_gnu: aarch64-linux-gnu-gcc
         run: cargo check --locked --target aarch64-unknown-linux-gnu --features gpu-wgpu
+      - name: Check ARM64 ONNX CPU runtime binding
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+          CC_aarch64_unknown_linux_gnu: aarch64-linux-gnu-gcc
+        run: cargo check --locked --target aarch64-unknown-linux-gnu --features onnx-runtime
