@@ -15,7 +15,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: earnapp-installer-static-audit
+  group: earnapp-installer-static-audit-v2
   cancel-in-progress: false
 
 jobs:
