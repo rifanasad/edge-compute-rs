@@ -1,0 +1,104 @@
+name: Build self-contained ILSpy decompiler
+
+on:
+  push:
+    paths:
+      - ".github/workflows/earnapp-ilspy-selfcontained.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: earnapp-ilspy-selfcontained
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Install .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Create decompiler project
+        run: |
+          set -euo pipefail
+          dotnet new console --framework net8.0 --output decompiler
+          dotnet add decompiler package ICSharpCode.Decompiler --version 9.1.0.7988
+          cat > decompiler/Program.cs <<'CS'
+          using ICSharpCode.Decompiler;
+          using ICSharpCode.Decompiler.CSharp;
+
+          if (args.Length < 2 || args[0] is "--help" or "-h")
+          {
+              Console.WriteLine("Usage: earnapp-decompile <assembly-path> <output.cs>");
+              return args.Length < 2 ? 2 : 0;
+          }
+
+          var input = Path.GetFullPath(args[0]);
+          var output = Path.GetFullPath(args[1]);
+          if (!File.Exists(input))
+          {
+              Console.Error.WriteLine($"Input assembly not found: {input}");
+              return 2;
+          }
+
+          try
+          {
+              var settings = new DecompilerSettings();
+              var decompiler = new CSharpDecompiler(input, settings);
+              var source = decompiler.DecompileWholeModuleAsString();
+              Directory.CreateDirectory(Path.GetDirectoryName(output)!);
+              File.WriteAllText(output, source);
+              Console.WriteLine($"Decompiled {new FileInfo(input).Length} bytes to {output} ({source.Length} chars)");
+              return 0;
+          }
+          catch (Exception ex)
+          {
+              Console.Error.WriteLine(ex);
+              return 1;
+          }
+          CS
+
+      - name: Publish self-contained Linux binary
+        run: |
+          set -euo pipefail
+          dotnet publish decompiler/decompiler.csproj \
+            --configuration Release \
+            --runtime linux-x64 \
+            --self-contained true \
+            -p:PublishSingleFile=true \
+            -p:IncludeNativeLibrariesForSelfExtract=true \
+            -p:DebugType=None \
+            -p:DebugSymbols=false \
+            --output bundle
+          chmod 0755 bundle/decompiler
+          bundle/decompiler --help
+          ldd bundle/decompiler || true
+          mkdir -p artifact
+          cp bundle/decompiler artifact/earnapp-decompile
+          cat > artifact/README.txt <<'TXT'
+          Self-contained static .NET assembly decompiler.
+          Based on ICSharpCode.Decompiler 9.1.0.7988.
+          Linux x86_64.
+          Does not execute the inspected assembly.
+          Usage: ./earnapp-decompile <assembly-path> <output.cs>
+          TXT
+          chmod 0755 artifact/earnapp-decompile
+          sha256sum artifact/earnapp-decompile > artifact/SHA256SUMS
+          zip -qr earnapp-decompile-linux-x86_64.zip artifact
+          sha256sum earnapp-decompile-linux-x86_64.zip > earnapp-decompile-linux-x86_64.zip.sha256
+          ls -lh earnapp-decompile-linux-x86_64.zip
+
+      - name: Upload self-contained decompiler
+        uses: actions/upload-artifact@v4
+        with:
+          name: earnapp-decompile-linux-x86_64
+          path: |
+            earnapp-decompile-linux-x86_64.zip
+            earnapp-decompile-linux-x86_64.zip.sha256
+          if-no-files-found: error
+          retention-days: 7
