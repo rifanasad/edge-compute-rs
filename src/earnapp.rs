@@ -24,9 +24,7 @@ pub fn registration_url(node_id: &str) -> Result<Url> {
         .iter()
         .find_map(|prefix| node_id.strip_prefix(prefix))
         .ok_or_else(|| {
-            anyhow::anyhow!(
-                "unsupported node ID prefix; expected sdk-android- or sdk-node-"
-            )
+            anyhow::anyhow!("unsupported node ID prefix; expected sdk-android- or sdk-node-")
         })?;
 
     if suffix.len() != NODE_ID_HEX_LEN || !suffix.bytes().all(|byte| byte.is_ascii_hexdigit()) {
@@ -54,8 +52,8 @@ mod tests {
 
     #[test]
     fn builds_candidate_url_for_node_identifier_shape() {
-        let url = registration_url("sdk-node-0123456789abcdef0123456789abcdef")
-            .expect("valid Node ID");
+        let url =
+            registration_url("sdk-node-0123456789abcdef0123456789abcdef").expect("valid Node ID");
         assert_eq!(
             url.as_str(),
             "https://earnapp.com/r/sdk-node-0123456789abcdef0123456789abcdef"
