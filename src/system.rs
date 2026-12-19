@@ -36,9 +36,13 @@ pub fn snapshot() -> Result<SystemSnapshot> {
 }
 
 pub fn cpu_count() -> usize {
-    thread::available_parallelism()
+    let host_count = thread::available_parallelism()
         .map(usize::from)
         .unwrap_or(1)
+        .max(1);
+    cgroup_cpu_quota()
+        .map(|quota_count| host_count.min(quota_count))
+        .unwrap_or(host_count)
         .max(1)
 }
 
@@ -59,7 +63,32 @@ pub fn can_accept_work(max_load_ratio: f64, reserve_memory_mb: u64) -> bool {
     load <= max_load_ratio && available >= reserve_memory_mb
 }
 
+pub fn state_directory() -> Result<PathBuf> {
+    let base = env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state")))
+        .context("neither XDG_STATE_HOME nor HOME is set")?;
+    Ok(base.join("edge-compute"))
+}
+
 fn memory_info() -> (Option<u64>, Option<u64>) {
+    let host = host_memory_info();
+    let group = cgroup_memory_info();
+
+    match (host, group) {
+        ((Some(host_available), Some(host_total)), Some((group_available, group_total))) => (
+            Some(host_available.min(group_available)),
+            Some(host_total.min(group_total)),
+        ),
+        ((available, total), Some((group_available, group_total))) => (
+            available.map(|value| value.min(group_available)),
+            total.map(|value| value.min(group_total)),
+        ),
+        ((available, total), None) => (available, total),
+    }
+}
+
+fn host_memory_info() -> (Option<u64>, Option<u64>) {
     #[cfg(target_os = "linux")]
     {
         let Ok(contents) = fs::read_to_string("/proc/meminfo") else {
@@ -87,6 +116,75 @@ fn memory_info() -> (Option<u64>, Option<u64>) {
     }
 }
 
+fn cgroup_memory_info() -> Option<(u64, u64)> {
+    #[cfg(target_os = "linux")]
+    {
+        let v2_limit = fs::read_to_string("/sys/fs/cgroup/memory.max").ok();
+        let v2_current = fs::read_to_string("/sys/fs/cgroup/memory.current").ok();
+        if let (Some(limit), Some(current)) = (v2_limit, v2_current) {
+            if let (Some(limit), Ok(current)) = (parse_memory_limit(&limit), current.trim().parse::<u64>()) {
+                return Some((limit.saturating_sub(current) / 1024 / 1024, limit / 1024 / 1024));
+            }
+        }
+
+        let v1_limit = fs::read_to_string("/sys/fs/cgroup/memory/memory.limit_in_bytes").ok()?;
+        let v1_current = fs::read_to_string("/sys/fs/cgroup/memory/memory.usage_in_bytes").ok()?;
+        let limit = parse_memory_limit(&v1_limit)?;
+        let current = v1_current.trim().parse::<u64>().ok()?;
+        Some((limit.saturating_sub(current) / 1024 / 1024, limit / 1024 / 1024))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
+}
+
+fn parse_memory_limit(raw: &str) -> Option<u64> {
+    let value = raw.trim().parse::<u64>().ok()?;
+    if value == 0 || value >= (1_u64 << 60) {
+        None
+    } else {
+        Some(value)
+    }
+}
+
+fn cgroup_cpu_quota() -> Option<usize> {
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(raw) = fs::read_to_string("/sys/fs/cgroup/cpu.max") {
+            let mut fields = raw.split_whitespace();
+            let quota = fields.next()?;
+            let period = fields.next()?.parse::<u64>().ok()?;
+            if quota != "max" {
+                let quota = quota.parse::<u64>().ok()?;
+                if quota > 0 && period > 0 {
+                    return Some(quota.div_ceil(period).max(1) as usize);
+                }
+            }
+        }
+
+        let quota = fs::read_to_string("/sys/fs/cgroup/cpu/cpu.cfs_quota_us")
+            .ok()?
+            .trim()
+            .parse::<i64>()
+            .ok()?;
+        let period = fs::read_to_string("/sys/fs/cgroup/cpu/cpu.cfs_period_us")
+            .ok()?
+            .trim()
+            .parse::<u64>()
+            .ok()?;
+        if quota > 0 && period > 0 {
+            Some((quota as u64).div_ceil(period).max(1) as usize)
+        } else {
+            None
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
+}
+
 fn load_average_1m() -> Option<f64> {
     #[cfg(target_os = "linux")]
     {
@@ -103,12 +201,11 @@ fn load_average_1m() -> Option<f64> {
     }
 }
 
-fn state_directory() -> Result<PathBuf> {
-    let base = env::var_os("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state")))
-        .context("neither XDG_STATE_HOME nor HOME is set")?;
-    Ok(base.join("edge-compute"))
+fn valid_device_id(value: &str) -> bool {
+    (16..=64).contains(&value.len())
+        && value
+            .chars()
+            .all(|c| c.is_ascii_hexdigit() || c == '-')
 }
 
 fn device_id() -> Result<String> {
@@ -126,10 +223,7 @@ fn device_id() -> Result<String> {
     match fs::read_to_string(&path) {
         Ok(value) => {
             let value = value.trim();
-            if value.len() < 16
-                || value.len() > 64
-                || !value.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
-            {
+            if !valid_device_id(value) {
                 anyhow::bail!("stored device identity is malformed: {}", path.display());
             }
             Ok(value.to_owned())
@@ -152,7 +246,11 @@ fn device_id() -> Result<String> {
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
                     let value = fs::read_to_string(&path)?;
-                    Ok(value.trim().to_owned())
+                    let value = value.trim();
+                    if !valid_device_id(value) {
+                        anyhow::bail!("stored device identity is malformed: {}", path.display());
+                    }
+                    Ok(value.to_owned())
                 }
                 Err(error) => Err(error).with_context(|| format!("create {}", path.display())),
             }
@@ -163,13 +261,19 @@ fn device_id() -> Result<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{cpu_count, cpu_worker_budget};
+    use super::{cpu_count, cpu_worker_budget, parse_memory_limit};
 
     #[test]
     fn worker_budget_is_bounded_and_nonzero() {
         let budget = cpu_worker_budget();
-        assert!(budget >= 1);
-        assert!(budget <= 8);
+        assert!((1..=8).contains(&budget));
         assert!(budget <= cpu_count());
+    }
+
+    #[test]
+    fn recognizes_unlimited_cgroup_memory() {
+        assert_eq!(parse_memory_limit("max"), None);
+        assert_eq!(parse_memory_limit("9223372036854771712"), None);
+        assert_eq!(parse_memory_limit("1073741824"), Some(1_073_741_824));
     }
 }

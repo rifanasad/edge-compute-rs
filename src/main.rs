@@ -1,12 +1,9 @@
-mod compute;
-mod gpu;
-mod provider;
-mod system;
-
 use anyhow::{bail, Result};
 use clap::{Parser, Subcommand, ValueEnum};
+use edge_compute::{compute, gpu, provider, system};
 use serde::Serialize;
 use std::time::Instant;
+use tokio::sync::watch;
 use tracing_subscriber::EnvFilter;
 
 #[derive(Parser)]
@@ -126,12 +123,21 @@ async fn main() -> Result<()> {
             if token.trim().is_empty() {
                 bail!("EDGE_COMPUTE_TOKEN must not be empty");
             }
+
+            let (shutdown_tx, shutdown_rx) = watch::channel(false);
+            tokio::spawn(async move {
+                if tokio::signal::ctrl_c().await.is_ok() {
+                    let _ = shutdown_tx.send(true);
+                }
+            });
+
             provider::run(
                 &controller,
                 &token,
                 max_load_ratio,
                 reserve_memory_mb,
                 poll_ms,
+                shutdown_rx,
             )
             .await?;
         }

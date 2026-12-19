@@ -1,13 +1,23 @@
 use anyhow::{bail, Context, Result};
-use reqwest::{Client, StatusCode, Url};
+use reqwest::{Client, Response, StatusCode, Url};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+use tokio::sync::watch;
 use tokio::time::sleep;
 use tracing::{info, warn};
+use url::Host;
+use uuid::Uuid;
 
 use crate::compute::{self, MAX_REMOTE_MATRIX_SIZE};
 use crate::system;
+
+const MAX_TASK_BODY_BYTES: usize = 2 * 1024 * 1024;
+const MAX_OUTBOX_FILES: usize = 128;
 
 #[derive(Serialize)]
 struct RegistrationRequest {
@@ -39,15 +49,104 @@ struct MatrixPayload {
     backend: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 struct TaskOutcome {
     worker_id: String,
     task_id: String,
-    status: &'static str,
-    backend: Option<&'static str>,
+    status: String,
+    backend: Option<String>,
     elapsed_ms: u128,
     output: Option<Value>,
     error: Option<String>,
+}
+
+struct Outbox {
+    directory: PathBuf,
+}
+
+impl Outbox {
+    fn new() -> Result<Self> {
+        let directory = system::state_directory()?.join("outbox");
+        fs::create_dir_all(&directory)
+            .with_context(|| format!("create outbox {}", directory.display()))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&directory, fs::Permissions::from_mode(0o700))?;
+        }
+        Ok(Self { directory })
+    }
+
+    fn path_for(&self, task_id: &str) -> PathBuf {
+        let digest = Sha256::digest(task_id.as_bytes());
+        self.directory.join(format!("{digest:x}.json"))
+    }
+
+    fn persist(&self, outcome: &TaskOutcome) -> Result<()> {
+        let path = self.path_for(&outcome.task_id);
+        if path.exists() {
+            return Ok(());
+        }
+
+        let pending = self.pending_paths()?;
+        if pending.len() >= MAX_OUTBOX_FILES {
+            bail!(
+                "result outbox is full ({} pending files); refusing to accept more tasks",
+                MAX_OUTBOX_FILES
+            );
+        }
+
+        let bytes = serde_json::to_vec(outcome)?;
+        if bytes.len() > MAX_TASK_BODY_BYTES {
+            bail!("serialized task result exceeds the outbox size limit");
+        }
+
+        let temporary = self.directory.join(format!(".{}.{}.tmp", Uuid::new_v4(), "result"));
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+
+        let write_result = (|| -> Result<()> {
+            let mut file = options.open(&temporary)?;
+            file.write_all(&bytes)?;
+            file.sync_all()?;
+            fs::rename(&temporary, &path)?;
+            Ok(())
+        })();
+
+        if write_result.is_err() {
+            let _ = fs::remove_file(&temporary);
+        }
+        write_result
+    }
+
+    fn pending_paths(&self) -> Result<Vec<PathBuf>> {
+        let mut paths = fs::read_dir(&self.directory)?
+            .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+            .filter(|path| path.extension().is_some_and(|extension| extension == "json"))
+            .collect::<Vec<_>>();
+        paths.sort();
+        Ok(paths)
+    }
+
+    fn load(&self, path: &Path) -> Result<TaskOutcome> {
+        let metadata = fs::metadata(path)?;
+        if metadata.len() as usize > MAX_TASK_BODY_BYTES {
+            bail!("outbox result {} exceeds the size limit", path.display());
+        }
+        let bytes = fs::read(path)?;
+        Ok(serde_json::from_slice(&bytes)
+            .with_context(|| format!("decode outbox result {}", path.display()))?)
+    }
+
+    fn acknowledge(&self, path: &Path) -> Result<()> {
+        fs::remove_file(path)
+            .with_context(|| format!("remove acknowledged result {}", path.display()))
+    }
 }
 
 pub async fn run(
@@ -56,7 +155,15 @@ pub async fn run(
     max_load_ratio: f64,
     reserve_memory_mb: u64,
     poll_ms: u64,
+    mut shutdown: watch::Receiver<bool>,
 ) -> Result<()> {
+    if !max_load_ratio.is_finite() || !(0.05..=8.0).contains(&max_load_ratio) {
+        bail!("max_load_ratio must be between 0.05 and 8.0");
+    }
+    if !(500..=60_000).contains(&poll_ms) {
+        bail!("poll_ms must be between 500 and 60000");
+    }
+
     let base = validate_controller(controller)?;
     let client = Client::builder()
         .connect_timeout(Duration::from_secs(10))
@@ -64,99 +171,244 @@ pub async fn run(
         .pool_idle_timeout(Duration::from_secs(90))
         .user_agent(concat!("edge-compute/", env!("CARGO_PKG_VERSION")))
         .build()?;
+    let outbox = Outbox::new()?;
 
-    let registration = RegistrationRequest {
-        device: system::snapshot()?,
-        agent_version: env!("CARGO_PKG_VERSION"),
-        supported_tasks: ["matmul_f32"],
-    };
-    let registration_url = endpoint(&base, &["v1", "worker", "register"])?;
+    let mut reconnect_delay = Duration::from_secs(1);
+    loop {
+        if *shutdown.borrow() {
+            info!("shutdown requested");
+            return Ok(());
+        }
+
+        let registration = RegistrationRequest {
+            device: system::snapshot()?,
+            agent_version: env!("CARGO_PKG_VERSION"),
+            supported_tasks: ["matmul_f32"],
+        };
+
+        match register(&client, &base, token, &registration).await {
+            Ok(response) => {
+                if response.worker_id.trim().is_empty() {
+                    warn!("controller returned an empty worker_id; retrying registration");
+                } else {
+                    info!(worker_id = %response.worker_id, "registered with controller");
+                    let poll_interval = Duration::from_millis(
+                        response.poll_interval_ms.unwrap_or(poll_ms).clamp(500, 60_000),
+                    );
+                    match run_session(
+                        &client,
+                        &base,
+                        token,
+                        &response.worker_id,
+                        max_load_ratio,
+                        reserve_memory_mb,
+                        poll_interval,
+                        &outbox,
+                        &mut shutdown,
+                    )
+                    .await
+                    {
+                        Ok(()) if *shutdown.borrow() => return Ok(()),
+                        Ok(()) => warn!("worker session ended; reconnecting"),
+                        Err(error) => warn!(%error, "worker session failed; reconnecting"),
+                    }
+                    reconnect_delay = Duration::from_secs(1);
+                }
+            }
+            Err(error) => {
+                warn!(%error, ?reconnect_delay, "controller registration failed");
+            }
+        }
+
+        if sleep_or_shutdown(&mut shutdown, reconnect_delay).await {
+            info!("shutdown requested while reconnecting");
+            return Ok(());
+        }
+        reconnect_delay = (reconnect_delay * 2).min(Duration::from_secs(60));
+    }
+}
+
+async fn register(
+    client: &Client,
+    base: &Url,
+    token: &str,
+    registration: &RegistrationRequest,
+) -> Result<RegistrationResponse> {
+    let url = endpoint(base, &["v1", "worker", "register"])?;
     let response = client
-        .post(registration_url)
+        .post(url)
         .bearer_auth(token)
-        .json(&registration)
+        .json(registration)
         .send()
         .await?
         .error_for_status()
-        .context("controller registration failed")?
-        .json::<RegistrationResponse>()
-        .await
-        .context("controller returned an invalid registration response")?;
+        .context("controller registration failed")?;
+    decode_json(response, MAX_TASK_BODY_BYTES, "registration response").await
+}
 
-    if response.worker_id.trim().is_empty() {
-        bail!("controller returned an empty worker_id");
-    }
-    info!(worker_id = %response.worker_id, "registered with controller");
-
-    let poll_interval = Duration::from_millis(
-        response
-            .poll_interval_ms
-            .unwrap_or(poll_ms)
-            .clamp(500, 60_000),
-    );
+async fn run_session(
+    client: &Client,
+    base: &Url,
+    token: &str,
+    worker_id: &str,
+    max_load_ratio: f64,
+    reserve_memory_mb: u64,
+    poll_interval: Duration,
+    outbox: &Outbox,
+    shutdown: &mut watch::Receiver<bool>,
+) -> Result<()> {
     let mut last_heartbeat = Instant::now() - Duration::from_secs(31);
 
     loop {
-        if !system::can_accept_work(max_load_ratio, reserve_memory_mb) {
-            info!("resource guard active; no remote task will be requested");
-            sleep(poll_interval).await;
-            continue;
+        if *shutdown.borrow() {
+            return Ok(());
         }
 
         if last_heartbeat.elapsed() >= Duration::from_secs(30) {
-            let heartbeat_url = endpoint(&base, &["v1", "worker", "heartbeat"])?;
-            let heartbeat = json!({
-                "worker_id": response.worker_id,
-                "agent_version": env!("CARGO_PKG_VERSION"),
-                "device": system::snapshot()?,
-            });
-            if let Err(error) = client
-                .post(heartbeat_url)
-                .bearer_auth(token)
-                .json(&heartbeat)
-                .send()
-                .await
-                .and_then(reqwest::Response::error_for_status)
-            {
-                warn!(%error, "heartbeat failed");
-            }
+            send_heartbeat(client, base, token, worker_id).await?;
             last_heartbeat = Instant::now();
         }
 
-        match fetch_next_task(&client, &base, token, &response.worker_id).await {
-            Ok(Some(task)) => {
-                let outcome = execute_task(&response.worker_id, task).await;
-                let task_id = outcome.task_id.clone();
-                let result_url = endpoint(&base, &["v1", "worker", "tasks", &task_id, "result"])?;
-                if let Err(error) = client
-                    .post(result_url)
-                    .bearer_auth(token)
-                    .json(&outcome)
-                    .send()
-                    .await
-                    .and_then(reqwest::Response::error_for_status)
-                {
-                    warn!(%task_id, %error, "failed to submit task result");
-                    sleep(poll_interval).await;
-                }
+        flush_outbox(client, base, token, outbox).await?;
+
+        if !system::can_accept_work(max_load_ratio, reserve_memory_mb) {
+            info!("resource guard active; heartbeat continues but no new task is requested");
+            if sleep_or_shutdown(shutdown, poll_interval.min(Duration::from_secs(5))).await {
+                return Ok(());
             }
-            Ok(None) => sleep(poll_interval).await,
-            Err(error) => {
-                warn!(%error, "task polling failed");
-                sleep(poll_interval).await;
+            continue;
+        }
+
+        match fetch_next_task(client, base, token, worker_id).await? {
+            Some(task) => {
+                let outcome = execute_task(worker_id, task).await;
+                outbox.persist(&outcome)?;
+                flush_outbox(client, base, token, outbox).await?;
+            }
+            None => {
+                if sleep_or_shutdown(shutdown, poll_interval).await {
+                    return Ok(());
+                }
             }
         }
     }
 }
 
+async fn send_heartbeat(client: &Client, base: &Url, token: &str, worker_id: &str) -> Result<()> {
+    let heartbeat_url = endpoint(base, &["v1", "worker", "heartbeat"])?;
+    let heartbeat = json!({
+        "worker_id": worker_id,
+        "agent_version": env!("CARGO_PKG_VERSION"),
+        "device": system::snapshot()?,
+    });
+    client
+        .post(heartbeat_url)
+        .bearer_auth(token)
+        .json(&heartbeat)
+        .send()
+        .await?
+        .error_for_status()
+        .context("heartbeat request failed")?;
+    Ok(())
+}
+
+async fn flush_outbox(client: &Client, base: &Url, token: &str, outbox: &Outbox) -> Result<()> {
+    for path in outbox.pending_paths()? {
+        let outcome = outbox.load(&path)?;
+        let url = endpoint(base, &["v1", "worker", "tasks", &outcome.task_id, "result"])?;
+        client
+            .post(url)
+            .bearer_auth(token)
+            .json(&outcome)
+            .send()
+            .await?
+            .error_for_status()
+            .with_context(|| format!("result submission failed for task {}", outcome.task_id))?;
+        outbox.acknowledge(&path)?;
+        info!(task_id = %outcome.task_id, "task result acknowledged by controller");
+    }
+    Ok(())
+}
+
+async fn fetch_next_task(
+    client: &Client,
+    base: &Url,
+    token: &str,
+    worker_id: &str,
+) -> Result<Option<TaskEnvelope>> {
+    let mut url = endpoint(base, &["v1", "worker", "tasks", "next"])?;
+    url.query_pairs_mut().append_pair("worker_id", worker_id);
+    let response = client.get(url).bearer_auth(token).send().await?;
+    if response.status() == StatusCode::NO_CONTENT {
+        return Ok(None);
+    }
+    let response = response
+        .error_for_status()
+        .context("task endpoint returned an error")?;
+    let task: TaskEnvelope = decode_json(response, MAX_TASK_BODY_BYTES, "task envelope").await?;
+    if task.id.is_empty()
+        || task.id.len() > 128
+        || !task
+            .id
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || matches!(character, '-' | '_'))
+    {
+        bail!("controller returned an invalid task id");
+    }
+    Ok(Some(task))
+}
+
+async fn decode_json<T: for<'de> Deserialize<'de>>(
+    mut response: Response,
+    limit: usize,
+    description: &str,
+) -> Result<T> {
+    if response
+        .content_length()
+        .is_some_and(|length| length > limit as u64)
+    {
+        bail!("{description} exceeds the {limit}-byte limit");
+    }
+
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        if bytes.len().saturating_add(chunk.len()) > limit {
+            bail!("{description} exceeds the {limit}-byte limit");
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    serde_json::from_slice(&bytes).with_context(|| format!("invalid {description}"))
+}
+
+async fn sleep_or_shutdown(
+    shutdown: &mut watch::Receiver<bool>,
+    duration: Duration,
+) -> bool {
+    tokio::select! {
+        _ = sleep(duration) => false,
+        changed = shutdown.changed() => changed.is_err() || *shutdown.borrow(),
+    }
+}
+
 fn validate_controller(controller: &str) -> Result<Url> {
     let url = Url::parse(controller).context("controller must be a valid absolute URL")?;
-    let loopback = matches!(
-        url.host_str().unwrap_or_default(),
-        "localhost" | "127.0.0.1" | "::1"
-    );
+    if !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        bail!("controller URL must not contain credentials, query parameters or a fragment");
+    }
+
+    let loopback = match url.host() {
+        Some(Host::Ipv4(address)) => address.is_loopback(),
+        Some(Host::Ipv6(address)) => address.is_loopback(),
+        Some(Host::Domain(host)) => host.eq_ignore_ascii_case("localhost"),
+        None => false,
+    };
+
     if url.scheme() != "https" && !(url.scheme() == "http" && loopback) {
-        bail!("controller must use HTTPS; HTTP is permitted only for localhost");
+        bail!("controller must use HTTPS; HTTP is permitted only for loopback hosts");
     }
     if url.host_str().is_none() {
         bail!("controller URL must include a host");
@@ -176,29 +428,6 @@ fn endpoint(base: &Url, parts: &[&str]) -> Result<Url> {
         }
     }
     Ok(url)
-}
-
-async fn fetch_next_task(
-    client: &Client,
-    base: &Url,
-    token: &str,
-    worker_id: &str,
-) -> Result<Option<TaskEnvelope>> {
-    let mut url = endpoint(base, &["v1", "worker", "tasks", "next"])?;
-    url.query_pairs_mut().append_pair("worker_id", worker_id);
-    let response = client.get(url).bearer_auth(token).send().await?;
-    if response.status() == StatusCode::NO_CONTENT {
-        return Ok(None);
-    }
-    let response = response
-        .error_for_status()
-        .context("task endpoint returned an error")?;
-    Ok(Some(
-        response
-            .json::<TaskEnvelope>()
-            .await
-            .context("invalid task envelope")?,
-    ))
 }
 
 async fn execute_task(worker_id: &str, task: TaskEnvelope) -> TaskOutcome {
@@ -232,8 +461,8 @@ async fn execute_task(worker_id: &str, task: TaskEnvelope) -> TaskOutcome {
                             return TaskOutcome {
                                 worker_id: worker_id.to_owned(),
                                 task_id: task.id,
-                                status: "completed",
-                                backend: Some("gpu"),
+                                status: "completed".into(),
+                                backend: Some("gpu".into()),
                                 elapsed_ms: started.elapsed().as_millis(),
                                 output: Some(json!({"n": payload.n, "values": result})),
                                 error: None,
@@ -255,8 +484,8 @@ async fn execute_task(worker_id: &str, task: TaskEnvelope) -> TaskOutcome {
                     Ok(result) => TaskOutcome {
                         worker_id: worker_id.to_owned(),
                         task_id: task.id,
-                        status: "completed",
-                        backend: Some("cpu"),
+                        status: "completed".into(),
+                        backend: Some("cpu".into()),
                         elapsed_ms: started.elapsed().as_millis(),
                         output: Some(json!({"n": payload.n, "values": result})),
                         error: None,
@@ -284,7 +513,7 @@ fn rejected(worker_id: &str, task_id: &str, started: Instant, error: String) -> 
     TaskOutcome {
         worker_id: worker_id.to_owned(),
         task_id: task_id.to_owned(),
-        status: "rejected",
+        status: "rejected".into(),
         backend: None,
         elapsed_ms: started.elapsed().as_millis(),
         output: None,
@@ -306,5 +535,17 @@ mod tests {
     fn allows_plain_http_only_on_loopback() {
         assert!(validate_controller("http://127.0.0.1:8080").is_ok());
         assert!(validate_controller("http://localhost:8080").is_ok());
+        assert!(validate_controller("http://[::1]:8080").is_ok());
+    }
+
+    #[test]
+    fn rejects_controller_url_with_embedded_credentials() {
+        assert!(validate_controller("https://user:pass@controller.example").is_err());
+    }
+
+    #[test]
+    fn rejects_controller_url_with_query_or_fragment() {
+        assert!(validate_controller("https://controller.example?token=leak").is_err());
+        assert!(validate_controller("https://controller.example/#fragment").is_err());
     }
 }
