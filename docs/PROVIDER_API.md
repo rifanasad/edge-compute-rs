@@ -25,7 +25,7 @@ Request fields:
 
 - device: device_id, OS, architecture, logical_cpu_count, available_memory_mb, total_memory_mb, load_average_1m, GPU inventory.
 - agent_version: worker version.
-- supported_tasks: currently only matmul_f32.
+- supported_tasks: matmul_f32, and optionally onnx_infer_f32 when the worker is built with the ONNX Runtime feature.
 
 Response:
 
@@ -52,6 +52,22 @@ GET /v1/worker/tasks/next?worker_id=worker-123
 ~~~
 
 Return HTTP 204 when no work is available. Return HTTP 200 with a task envelope when a task is assigned:
+
+For an ONNX inference task, the model must already be installed in the worker's verified local model cache:
+
+~~~json
+{
+  "id": "task-124",
+  "kind": "onnx_infer_f32",
+  "payload": {
+    "model_id": "tiny-model",
+    "shape": [1, 4],
+    "values": [0.1, 0.2, 0.3, 0.4]
+  }
+}
+~~~
+
+ONNX tasks are advertised only by builds compiled with --features onnx-runtime. Tensor input is restricted to F32, 1-8 dimensions, and at most 131072 values. Results are limited to 65536 F32 values. The worker does not download arbitrary model URLs.
 
 ~~~json
 {
