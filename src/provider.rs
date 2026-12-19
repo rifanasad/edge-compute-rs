@@ -75,6 +75,10 @@ struct Outbox {
 impl Outbox {
     fn new() -> Result<Self> {
         let directory = system::state_directory()?.join("outbox");
+        Self::at(directory)
+    }
+
+    fn at(directory: PathBuf) -> Result<Self> {
         fs::create_dir_all(&directory)
             .with_context(|| format!("create outbox {}", directory.display()))?;
         #[cfg(unix)]
@@ -125,6 +129,8 @@ impl Outbox {
             file.write_all(&bytes)?;
             file.sync_all()?;
             fs::rename(&temporary, &path)?;
+            // Persist the directory entry too, not just the file contents.
+            File::open(&self.directory)?.sync_all()?;
             Ok(())
         })();
 
@@ -635,5 +641,121 @@ mod tests {
     fn rejects_controller_url_with_query_or_fragment() {
         assert!(validate_controller("https://controller.example?token=leak").is_err());
         assert!(validate_controller("https://controller.example/#fragment").is_err());
+    }
+}
+
+
+#[cfg(test)]
+mod outbox_tests {
+    use super::{Outbox, TaskOutcome};
+    use serde_json::json;
+    use std::fs;
+    use uuid::Uuid;
+
+    fn outbox() -> (std::path::PathBuf, Outbox) {
+        let root = std::env::temp_dir().join(format!("edge-outbox-test-{}", Uuid::new_v4()));
+        let outbox = Outbox::at(root.join("outbox")).expect("create test outbox");
+        (root, outbox)
+    }
+
+    fn completed(task_id: &str, value: f32) -> TaskOutcome {
+        TaskOutcome {
+            worker_id: "worker-test".into(),
+            task_id: task_id.into(),
+            status: "completed".into(),
+            backend: Some("cpu".into()),
+            elapsed_ms: 12,
+            output: Some(json!({"values": [value]})),
+            error: None,
+        }
+    }
+
+    #[test]
+    fn persists_result_before_network_submission_and_can_reload_it() {
+        let (root, outbox) = outbox();
+        let expected = completed("task-durable", 42.0);
+
+        outbox.persist(&expected).expect("persist result");
+        let paths = outbox.pending_paths().expect("list pending");
+        assert_eq!(paths.len(), 1);
+        assert_eq!(outbox.load(&paths[0]).expect("load result"), expected);
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let directory_mode = fs::metadata(&outbox.directory)
+                .expect("outbox directory metadata")
+                .permissions()
+                .mode()
+                & 0o777;
+            let file_mode = fs::metadata(&paths[0])
+                .expect("outbox file metadata")
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(directory_mode, 0o700);
+            assert_eq!(file_mode, 0o600);
+        }
+
+        fs::remove_dir_all(root).expect("remove test outbox");
+    }
+
+    #[test]
+    fn duplicate_task_id_does_not_replace_the_first_durable_result() {
+        let (root, outbox) = outbox();
+        let original = completed("task-same-id", 10.0);
+        let conflicting = TaskOutcome {
+            worker_id: "worker-test".into(),
+            task_id: "task-same-id".into(),
+            status: "rejected".into(),
+            backend: None,
+            elapsed_ms: 20,
+            output: None,
+            error: Some("retry payload differs".into()),
+        };
+
+        outbox.persist(&original).expect("persist original");
+        outbox.persist(&conflicting).expect("duplicate should be idempotent");
+        let paths = outbox.pending_paths().expect("list pending");
+        assert_eq!(paths.len(), 1);
+        assert_eq!(outbox.load(&paths[0]).expect("load original"), original);
+
+        fs::remove_dir_all(root).expect("remove test outbox");
+    }
+
+    #[test]
+    fn acknowledgement_removes_a_result_from_the_pending_queue() {
+        let (root, outbox) = outbox();
+        let expected = completed("task-ack", 99.0);
+        outbox.persist(&expected).expect("persist result");
+
+        let paths = outbox.pending_paths().expect("list pending");
+        assert_eq!(paths.len(), 1);
+        outbox.acknowledge(&paths[0]).expect("acknowledge result");
+        assert!(outbox.pending_paths().expect("list after ack").is_empty());
+
+        fs::remove_dir_all(root).expect("remove test outbox");
+    }
+
+    #[test]
+    fn invalid_or_oversized_outbox_records_are_not_accepted() {
+        let (root, outbox) = outbox();
+        let oversized = TaskOutcome {
+            worker_id: "worker-test".into(),
+            task_id: "task-oversized".into(),
+            status: "completed".into(),
+            backend: Some("cpu".into()),
+            elapsed_ms: 1,
+            output: Some(json!({"payload": "x".repeat(2 * 1024 * 1024)})),
+            error: None,
+        };
+        assert!(outbox.persist(&oversized).is_err());
+        assert!(outbox.pending_paths().expect("list pending").is_empty());
+
+        let invalid = root.join("outbox").join("corrupt.json");
+        fs::write(&invalid, b"{not-json").expect("write corrupt record");
+        assert!(outbox.load(&invalid).is_err());
+
+        fs::remove_dir_all(root).expect("remove test outbox");
     }
 }
