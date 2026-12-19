@@ -10,7 +10,11 @@ use std::time::Instant;
 use tracing_subscriber::EnvFilter;
 
 #[derive(Parser)]
-#[command(name = "edge-compute", version, about = "Resource-aware Linux compute worker")]
+#[command(
+    name = "edge-compute",
+    version,
+    about = "Resource-aware Linux compute worker"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -58,7 +62,10 @@ struct ComputeReport {
 #[tokio::main(flavor = "multi_thread", worker_threads = 2)]
 async fn main() -> Result<()> {
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
-    tracing_subscriber::fmt().with_env_filter(filter).with_target(false).init();
+    tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_target(false)
+        .init();
 
     match Cli::parse().command {
         Command::Status => {
@@ -83,16 +90,15 @@ async fn main() -> Result<()> {
                     let result = gpu::matmul(size, &a, &b).await?;
                     (result, "gpu")
                 }
-                BackendChoice::Auto => {
-                    match gpu::matmul(size, &a, &b).await {
-                        Ok(result) => (result, "gpu"),
-                        Err(error) => {
-                            tracing::debug!(%error, "GPU unavailable; using bounded CPU backend");
-                            let result = compute::matmul_cpu(size, &a, &b, system::cpu_worker_budget())?;
-                            (result, "cpu")
-                        }
+                BackendChoice::Auto => match gpu::matmul(size, &a, &b).await {
+                    Ok(result) => (result, "gpu"),
+                    Err(error) => {
+                        tracing::debug!(%error, "GPU unavailable; using bounded CPU backend");
+                        let result =
+                            compute::matmul_cpu(size, &a, &b, system::cpu_worker_budget())?;
+                        (result, "cpu")
                     }
-                }
+                },
             };
 
             let report = ComputeReport {

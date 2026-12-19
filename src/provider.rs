@@ -89,7 +89,10 @@ pub async fn run(
     info!(worker_id = %response.worker_id, "registered with controller");
 
     let poll_interval = Duration::from_millis(
-        response.poll_interval_ms.unwrap_or(poll_ms).clamp(500, 60_000),
+        response
+            .poll_interval_ms
+            .unwrap_or(poll_ms)
+            .clamp(500, 60_000),
     );
     let mut last_heartbeat = Instant::now() - Duration::from_secs(31);
 
@@ -187,8 +190,15 @@ async fn fetch_next_task(
     if response.status() == StatusCode::NO_CONTENT {
         return Ok(None);
     }
-    let response = response.error_for_status().context("task endpoint returned an error")?;
-    Ok(Some(response.json::<TaskEnvelope>().await.context("invalid task envelope")?))
+    let response = response
+        .error_for_status()
+        .context("task endpoint returned an error")?;
+    Ok(Some(
+        response
+            .json::<TaskEnvelope>()
+            .await
+            .context("invalid task envelope")?,
+    ))
 }
 
 async fn execute_task(worker_id: &str, task: TaskEnvelope) -> TaskOutcome {
@@ -208,20 +218,27 @@ async fn execute_task(worker_id: &str, task: TaskEnvelope) -> TaskOutcome {
                 let requested_backend = payload.backend.as_deref().unwrap_or("auto");
                 let gpu_requested = requested_backend == "gpu" || requested_backend == "auto";
                 if !matches!(requested_backend, "auto" | "cpu" | "gpu") {
-                    return rejected(worker_id, &task.id, started, "backend must be auto, cpu or gpu".into());
+                    return rejected(
+                        worker_id,
+                        &task.id,
+                        started,
+                        "backend must be auto, cpu or gpu".into(),
+                    );
                 }
 
                 if gpu_requested {
                     match crate::gpu::matmul(payload.n, &payload.a, &payload.b).await {
-                        Ok(result) => return TaskOutcome {
-                            worker_id: worker_id.to_owned(),
-                            task_id: task.id,
-                            status: "completed",
-                            backend: Some("gpu"),
-                            elapsed_ms: started.elapsed().as_millis(),
-                            output: Some(json!({"n": payload.n, "values": result})),
-                            error: None,
-                        },
+                        Ok(result) => {
+                            return TaskOutcome {
+                                worker_id: worker_id.to_owned(),
+                                task_id: task.id,
+                                status: "completed",
+                                backend: Some("gpu"),
+                                elapsed_ms: started.elapsed().as_millis(),
+                                output: Some(json!({"n": payload.n, "values": result})),
+                                error: None,
+                            }
+                        }
                         Err(error) if requested_backend == "gpu" => {
                             return rejected(worker_id, &task.id, started, error.to_string());
                         }
@@ -247,7 +264,12 @@ async fn execute_task(worker_id: &str, task: TaskEnvelope) -> TaskOutcome {
                     Err(error) => rejected(worker_id, &task.id, started, error.to_string()),
                 }
             }
-            Err(error) => rejected(worker_id, &task.id, started, format!("invalid matrix payload: {error}")),
+            Err(error) => rejected(
+                worker_id,
+                &task.id,
+                started,
+                format!("invalid matrix payload: {error}"),
+            ),
         },
         _ => rejected(
             worker_id,

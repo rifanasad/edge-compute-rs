@@ -8,7 +8,9 @@ pub fn validate_matrix(n: usize, a: &[f32], b: &[f32], max_size: usize) -> Resul
     if n == 0 || n > max_size {
         bail!("matrix dimension must be between 1 and {max_size}");
     }
-    let elements = n.checked_mul(n).ok_or_else(|| anyhow::anyhow!("matrix size overflow"))?;
+    let elements = n
+        .checked_mul(n)
+        .ok_or_else(|| anyhow::anyhow!("matrix size overflow"))?;
     if a.len() != elements || b.len() != elements {
         bail!("matrix buffers must each contain exactly n*n elements");
     }
@@ -63,12 +65,7 @@ mod tests {
 
     #[test]
     fn multiplies_two_by_two_matrices() {
-        let result = matmul_cpu(
-            2,
-            &[1.0, 2.0, 3.0, 4.0],
-            &[5.0, 6.0, 7.0, 8.0],
-            2,
-        ).unwrap();
+        let result = matmul_cpu(2, &[1.0, 2.0, 3.0, 4.0], &[5.0, 6.0, 7.0, 8.0], 2).unwrap();
         assert_eq!(result, vec![19.0, 22.0, 43.0, 50.0]);
     }
 

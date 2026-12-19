@@ -36,7 +36,10 @@ pub fn snapshot() -> Result<SystemSnapshot> {
 }
 
 pub fn cpu_count() -> usize {
-    thread::available_parallelism().map(usize::from).unwrap_or(1).max(1)
+    thread::available_parallelism()
+        .map(usize::from)
+        .unwrap_or(1)
+        .max(1)
 }
 
 pub fn cpu_worker_budget() -> usize {
@@ -123,7 +126,10 @@ fn device_id() -> Result<String> {
     match fs::read_to_string(&path) {
         Ok(value) => {
             let value = value.trim();
-            if value.len() < 16 || value.len() > 64 || !value.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
+            if value.len() < 16
+                || value.len() > 64
+                || !value.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
+            {
                 anyhow::bail!("stored device identity is malformed: {}", path.display());
             }
             Ok(value.to_owned())
