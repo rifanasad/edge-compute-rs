@@ -644,7 +644,6 @@ mod tests {
     }
 }
 
-
 #[cfg(test)]
 mod outbox_tests {
     use super::{Outbox, TaskOutcome};
@@ -715,7 +714,9 @@ mod outbox_tests {
         };
 
         outbox.persist(&original).expect("persist original");
-        outbox.persist(&conflicting).expect("duplicate should be idempotent");
+        outbox
+            .persist(&conflicting)
+            .expect("duplicate should be idempotent");
         let paths = outbox.pending_paths().expect("list pending");
         assert_eq!(paths.len(), 1);
         assert_eq!(outbox.load(&paths[0]).expect("load original"), original);

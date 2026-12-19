@@ -104,9 +104,8 @@ fn create_environment() -> Result<Environment> {
         .with_telemetry(false);
 
     #[cfg(feature = "onnx-cuda")]
-    let builder = builder.with_execution_providers([
-        ort::ep::CUDA::default().build().error_on_failure()
-    ]);
+    let builder =
+        builder.with_execution_providers([ort::ep::CUDA::default().build().error_on_failure()]);
 
     builder
         .build()
