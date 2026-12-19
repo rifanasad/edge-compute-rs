@@ -38,6 +38,7 @@ pub fn list_adapters() -> Vec<GpuInfo> {
 pub async fn matmul(n: usize, a: &[f32], b: &[f32]) -> Result<Vec<f32>> {
     use anyhow::Context;
     use std::sync::mpsc;
+    use wgpu::util::DeviceExt;
 
     crate::compute::validate_matrix(n, a, b, crate::compute::MAX_LOCAL_MATRIX_SIZE)?;
 
@@ -102,10 +103,22 @@ pub async fn matmul(n: usize, a: &[f32], b: &[f32]) -> Result<Vec<f32>> {
         label: Some("edge-compute-matmul-bind-group"),
         layout: &pipeline.get_bind_group_layout(0),
         entries: &[
-            wgpu::BindGroupEntry { binding: 0, resource: a_buffer.as_entire_binding() },
-            wgpu::BindGroupEntry { binding: 1, resource: b_buffer.as_entire_binding() },
-            wgpu::BindGroupEntry { binding: 2, resource: output_buffer.as_entire_binding() },
-            wgpu::BindGroupEntry { binding: 3, resource: dimensions_buffer.as_entire_binding() },
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: a_buffer.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: b_buffer.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: output_buffer.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: dimensions_buffer.as_entire_binding(),
+            },
         ],
     });
 
@@ -148,7 +161,9 @@ pub async fn matmul(n: usize, a: &[f32], b: &[f32]) -> Result<Vec<f32>> {
 
 #[cfg(not(feature = "gpu-wgpu"))]
 pub async fn matmul(_n: usize, _a: &[f32], _b: &[f32]) -> Result<Vec<f32>> {
-    Err(anyhow!("GPU support is not compiled in; rebuild with --features gpu-wgpu"))
+    Err(anyhow!(
+        "GPU support is not compiled in; rebuild with --features gpu-wgpu"
+    ))
 }
 
 #[cfg(feature = "gpu-wgpu")]
