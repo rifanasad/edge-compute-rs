@@ -43,7 +43,7 @@ pub fn cpu_count() -> usize {
 }
 
 pub fn cpu_worker_budget() -> usize {
-    cpu_count().saturating_sub(1).max(1).min(8)
+    cpu_count().saturating_sub(1).clamp(1, 8)
 }
 
 pub fn can_accept_work(max_load_ratio: f64, reserve_memory_mb: u64) -> bool {
