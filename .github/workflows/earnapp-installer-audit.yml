@@ -16,7 +16,7 @@ permissions:
 
 concurrency:
   group: earnapp-installer-static-audit-v2
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   inspect:
@@ -25,10 +25,12 @@ jobs:
     env:
       EXPECTED_SHA256: f2b73c252041d93452eaa08498ae3ff1f2c0b1c4e2d937caf560ef948808ba7c
     steps:
-      - name: Install static extraction tools
+      - name: Locate preinstalled static extraction tools
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends p7zip-full binutils file
+          set -euo pipefail
+          command -v 7z
+          command -v file
+          command -v objdump
           7z | head -n 8
           file --version
 
