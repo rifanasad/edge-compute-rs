@@ -34,8 +34,8 @@ jobs:
 
       - name: Verify NSIS extractor is available
         run: |
-          7z i | grep -i -m 3 -E 'NSIS|7z|PE'
-          echo "NSIS static extraction tooling is ready."
+          7z i | grep -i -m 1 'NSIS'
+          echo "7-Zip reports NSIS format support."
 
       - name: Download exact installer and verify provenance hash
         if: github.event_name == 'workflow_dispatch'
