@@ -32,10 +32,15 @@ jobs:
           using ICSharpCode.Decompiler;
           using ICSharpCode.Decompiler.CSharp;
 
-          if (args.Length < 2 || args[0] is "--help" or "-h")
+          if (args.Length == 1 && args[0] is "--help" or "-h")
           {
               Console.WriteLine("Usage: earnapp-decompile <assembly-path> <output.cs>");
-              return args.Length < 2 ? 2 : 0;
+              return 0;
+          }
+          if (args.Length < 2)
+          {
+              Console.Error.WriteLine("Usage: earnapp-decompile <assembly-path> <output.cs>");
+              return 2;
           }
 
           var input = Path.GetFullPath(args[0]);
