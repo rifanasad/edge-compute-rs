@@ -267,10 +267,7 @@ struct Session<'a> {
     outbox: &'a Outbox,
 }
 
-async fn run_session(
-    session: Session<'_>,
-    shutdown: &mut watch::Receiver<bool>,
-) -> Result<()> {
+async fn run_session(session: Session<'_>, shutdown: &mut watch::Receiver<bool>) -> Result<()> {
     let Session {
         client,
         base,
