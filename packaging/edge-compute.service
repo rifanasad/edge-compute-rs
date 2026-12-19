@@ -1,0 +1,32 @@
+[Unit]
+Description=Edge Compute RS worker
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=edge-compute
+StateDirectoryMode=0700
+Environment=XDG_STATE_HOME=/var/lib
+EnvironmentFile=-/etc/edge-compute/worker.env
+ExecStart=/usr/local/bin/edge-compute connect --controller ${EDGE_COMPUTE_CONTROLLER} --max-load-ratio 0.70 --reserve-memory-mb 512 --poll-ms 2500
+Restart=always
+RestartSec=5
+TimeoutStopSec=20
+KillSignal=SIGINT
+UMask=0077
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target
