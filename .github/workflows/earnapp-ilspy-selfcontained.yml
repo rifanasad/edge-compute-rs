@@ -28,23 +28,26 @@ jobs:
           set -euo pipefail
           dotnet new console --framework net8.0 --output decompiler
           dotnet add decompiler package ICSharpCode.Decompiler --version 9.1.0.7988
+          dotnet add decompiler package Microsoft.NETFramework.ReferenceAssemblies.net481 --version 1.0.3
           cat > decompiler/Program.cs <<'CS'
           using ICSharpCode.Decompiler;
           using ICSharpCode.Decompiler.CSharp;
+          using ICSharpCode.Decompiler.Metadata;
 
-          if (args.Length == 1 && args[0] is "--help" or "-h")
+          if (args.Length == 1 && (args[0] is "--help" or "-h"))
           {
-              Console.WriteLine("Usage: earnapp-decompile <assembly-path> <output.cs>");
+              Console.WriteLine("Usage: earnapp-decompile <assembly-path> <output.cs> [reference-assemblies-dir]");
               return 0;
           }
           if (args.Length < 2)
           {
-              Console.Error.WriteLine("Usage: earnapp-decompile <assembly-path> <output.cs>");
+              Console.Error.WriteLine("Usage: earnapp-decompile <assembly-path> <output.cs> [reference-assemblies-dir]");
               return 2;
           }
 
           var input = Path.GetFullPath(args[0]);
           var output = Path.GetFullPath(args[1]);
+          var referenceDirectory = args.Length >= 3 ? Path.GetFullPath(args[2]) : null;
           if (!File.Exists(input))
           {
               Console.Error.WriteLine($"Input assembly not found: {input}");
@@ -54,7 +57,15 @@ jobs:
           try
           {
               var settings = new DecompilerSettings();
-              var decompiler = new CSharpDecompiler(input, settings);
+              var resolver = new UniversalAssemblyResolver(
+                  input,
+                  throwOnError: false,
+                  targetFramework: ".NETFramework,Version=v4.8.1");
+              if (!string.IsNullOrWhiteSpace(referenceDirectory) && Directory.Exists(referenceDirectory))
+              {
+                  resolver.AddSearchDirectory(referenceDirectory);
+              }
+              var decompiler = new CSharpDecompiler(input, resolver, settings);
               var source = decompiler.DecompileWholeModuleAsString();
               Directory.CreateDirectory(Path.GetDirectoryName(output)!);
               File.WriteAllText(output, source);
@@ -83,6 +94,11 @@ jobs:
           chmod 0755 bundle/decompiler
           bundle/decompiler --help
           ldd bundle/decompiler || true
+          mkdir -p artifact/ref/net481
+          ref_root="$HOME/.nuget/packages/microsoft.netframework.referenceassemblies.net481/1.0.3"
+          ref_mscorlib="$(find "$ref_root" -type f -name mscorlib.dll -print -quit)"
+          test -n "$ref_mscorlib"
+          cp -a "$(dirname "$ref_mscorlib")"/. artifact/ref/net481/
           mkdir -p artifact
           cp bundle/decompiler artifact/earnapp-decompile
           cat > artifact/README.txt <<'TXT'
@@ -90,7 +106,7 @@ jobs:
           Based on ICSharpCode.Decompiler 9.1.0.7988.
           Linux x86_64.
           Does not execute the inspected assembly.
-          Usage: ./earnapp-decompile <assembly-path> <output.cs>
+          Usage: ./earnapp-decompile <assembly-path> <output.cs> [reference-assemblies-dir]
           TXT
           chmod 0755 artifact/earnapp-decompile
           sha256sum artifact/earnapp-decompile > artifact/SHA256SUMS
