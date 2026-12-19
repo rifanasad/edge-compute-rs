@@ -41,6 +41,13 @@ enum Command {
         #[arg(long)]
         node_id: String,
     },
+    /// Build the candidate account-link URL for an existing Windows EarnApp device ID.
+    /// The same Windows ID is passed to its distributed-compute SDK.
+    #[command(name = "earnapp-windows-device-link")]
+    EarnappWindowsDeviceLink {
+        #[arg(long)]
+        device_id: String,
+    },
     /// Connect to a compatible, self-hosted Edge Compute Protocol v1 controller.
     Connect {
         #[arg(long)]
@@ -169,6 +176,10 @@ async fn main() -> Result<()> {
         }
         Command::EarnappBandwidthLink { node_id } => {
             let url = earnapp::bandwidth_registration_url(&node_id)?;
+            println!("{url}");
+        }
+        Command::EarnappWindowsDeviceLink { device_id } => {
+            let url = earnapp::windows_device_registration_url(&device_id)?;
             println!("{url}");
         }
         Command::Connect {

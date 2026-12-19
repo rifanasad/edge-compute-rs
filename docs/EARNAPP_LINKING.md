@@ -1,120 +1,100 @@
-# EarnApp Account Linking and Integration Gate
+# EarnApp account linking, bandwidth IDs, and Windows CPU/GPU findings
 
-## Purpose
+## Executive finding
 
-This document distinguishes linking the official EarnApp Linux client to an EarnApp account from registering this independent Rust worker as an EarnApp compute provider.
+The Windows EarnApp 1.764.57 desktop application does not use a separate URL path or identifier prefix exclusively for CPU/GPU. Its onboarding flow links the Windows app installation to an account using the app's persistent Windows device ID:
 
-## What the official Linux flow does
+    https://earnapp.com/r/sdk-win-<32-hex-install-id>
 
-EarnApp's current Linux help article lists these commands:
+The same sdk-win ID is passed to distributed_compute_sdk.exe --uuid. Therefore this is the account-link URL for the Windows installation that hosts the CPU/GPU feature, not a dedicated CPU/GPU endpoint.
 
-- `earnapp register`: prints a browser link to assign the installed EarnApp device to an account.
-- `earnapp showid`: prints the installed EarnApp device ID.
-- `earnapp status`: reports the official client's status.
+The Rust CLI has two strictly distinct offline formatters:
 
-The registration link belongs to the installed official EarnApp client. It does not register an unrelated executable, and it does not provide a credential or API contract that this project can reuse.
+- earnapp-bandwidth-link --node-id <ID> accepts existing Android/Node bandwidth IDs (sdk-android- and sdk-node-).
+- earnapp-windows-device-link --device-id <ID> accepts an existing Windows app ID (sdk-win-).
 
-Official documentation:
-- [EarnApp commands for Linux](https://help.earnapp.com/hc/en-us/articles/11987016499089-EarnApp-commands-for-Linux)
-- [How to install EarnApp and link it to an account](https://help.earnapp.com/hc/en-us/articles/10199566186385-How-can-I-install-EarnApp-and-link-it-to-my-account)
-- [Linux installation requirements](https://help.earnapp.com/hc/en-us/articles/10261224561553-Installation-instructions-and-hardware-software-requirements)
+Neither command creates an EarnApp identity, provisions the device, signs in, or proves server acceptance.
 
-## Current integration status
+## Evidence recovered from Windows 1.764.57
 
-This repository does not currently have an EarnApp account-linking implementation. The public official documentation reviewed for this project documents the official app's registration flow, but does not publish a third-party worker registration API, compute-task protocol, worker SDK, or settlement API.
+The installer earnapp-setup-1.764.57.exe was verified against SHA-256:
 
-The existing `edge-compute connect` command talks only to the independent Edge Compute Protocol v1 controller documented in [PROVIDER_API.md](PROVIDER_API.md). Its worker ID, bearer token, tasks, and results are not EarnApp credentials or EarnApp activity. Running it cannot create EarnApp earnings.
+    f2b73c252041d93452eaa08498ae3ff1f2c0b1c4e2d937caf560ef948808ba7c
 
-No implementation may:
-- reuse, scrape, or replay an official app's private registration URL or session;
-- impersonate an EarnApp device or forge device identifiers, request headers, capabilities, or task results;
-- call undocumented private EarnApp endpoints or reverse-engineer private payment/settlement flows;
-- modify or bypass security checks in the official EarnApp software;
-- claim EarnApp earnings based on local task execution or a self-hosted controller response.
+It is an NSIS 3.12 installer. Its payload was extracted offline without executing the installer. Relevant files include:
 
-## Community-observed URL shape (not an official API contract)
+- earnapp.exe — .NET Framework 4.8.1 Windows desktop application;
+- distributed_compute_sdk.exe — native x86_64 distributed-compute worker;
+- dcmp_genai.exe — native GenAI helper;
+- EarnAppUpdater.exe and configuration assets.
 
-An unofficial Docker wrapper's public README documents a URL shaped like
-`https://earnapp.com/r/sdk-node-MY_UUID` and says its node ID is stored locally
-at `/etc/earnapp/uuid`. This is useful forensic context, but it is not an
-EarnApp/Bright Data specification and does not prove that the route, identifier
-format, or registration semantics remain supported.
+### Windows install identity
 
-## Local URL-construction experiment (bandwidth only)
+The decompiled SdkInstallId.GetOrCreateUuid(installDir) function:
 
-The Rust CLI exposes `edge-compute earnapp-bandwidth-link --node-id <ID>`
-(`earnapp-link` remains a legacy alias). It accepts the identifier shapes
-used by the existing Bandwidth devices in the project evidence:
-`sdk-android-` + 32 hexadecimal characters and `sdk-node-` + 32 hexadecimal
-characters. It only formats the candidate URL locally; it does not create an
-identity.
+1. derives a storage directory from SHA-1 of the existing install directory under the common application-data BrightData directory;
+2. reads lum_sdk_install_id if present;
+3. otherwise creates Guid.NewGuid().ToString("N"), i.e. 32 hexadecimal characters without hyphens;
+4. persists the value with a trailing colon.
 
-The supplied dashboard screenshots show the Android SDK ID in the Bandwidth
-tab, while the separate CPU/GPU tab displays an empty Devices table ("No
-records"). Therefore these prefixes are documented here as **bandwidth**
-identifiers only. They must not be reused or relabelled as CPU/GPU identities.
+The desktop application exposes:
 
-Static inspection of the supplied Windows installer
-`earnapp-setup-1.764.57.exe` identifies a PE32 GUI installer using NSIS 3.12
-and product version 1.764.57. Its NSIS payload is compressed and the current
-inspection did not recover the installer script or worker payload. This is not
-evidence of a CPU/GPU registration route, device-ID format, or API contract.
+    public static string Uuid =>
+        "sdk-win-" + SdkInstallId.GetOrCreateUuid(cwd);
 
-This proves only local string construction for the candidate bandwidth URL.
-The helper performs no DNS lookup, HTTP request, browser action,
-authentication, or device registration; it cannot establish that EarnApp
-accepts the route or associates the ID with an account. No CPU/GPU URL
-generator is implemented because its format and registration semantics have
-not been established.
+### Account-link flow
 
-## GitHub Actions static extraction workflow
+The onboarding device_linked_checker first checks whether the device is already linked. If not, it opens config.check_link + conf.Uuid, where CheckLink is https://earnapp.com/r/. If a tracking ID exists, the app adds ?tid=<tracking_id>. It then polls is_linked; a successful response stores the account email and user ID.
 
-The repository contains `.github/workflows/earnapp-installer-audit.yml`.
-A normal push verifies that the GitHub-hosted runner can install and invoke
-7-Zip. To process the supplied 1.764.57 installer, manually dispatch
-**EarnApp Windows Installer Static Audit** and provide a public HTTPS
-direct-download URL for that exact file.
+This proves the /r/ URL is the Windows app's account-link URL. It is not proof that a newly invented ID is already registered with the service.
 
-The workflow pins the expected SHA-256 to
-`f2b73c252041d93452eaa08498ae3ff1f2c0b1c4e2d937caf560ef948808ba7c`,
-rejects credential/query-bearing URLs, extracts the NSIS container without
-executing the installer, inventories nested archives and PE files, and scans
-keyword counts without printing embedded string contents. Only text reports
-are uploaded as a GitHub Actions artifact; the proprietary installer and
-extracted executable payloads are not republished by this public repository.
+### Provisioning happens before onboarding
 
-This workflow is a static-inspection mechanism, not an EarnApp registration
-client. Its output may identify candidate component files, but it does not
-authorize calling undocumented services, bypassing authentication, or
-fabricating device identities.
+The WPF application constructor calls conf.EnsureDeviceInstalled() before initializing the main flow. When the stored install version is stale or missing, EnsureDeviceInstalled() posts to install_device with the installation's MAC-address list. The app's CCGI requests also carry its application/version/architecture/UUID context.
 
-## Authorization gate
+This is an important distinction: the link is not the entire registration process. The official application provisions its installation first, then opens the account-link URL and waits for is_linked. This project does not call or reproduce that private provisioning flow.
 
-The current EarnApp User Agreement (publication/effective date shown as December 2, 2026) says users may not use EarnApp when they are developing a competing product and intend to access EarnApp for competitive purposes. It also prohibits attempts to bypass security/usage controls, unauthorized modification of Bright Data software, impersonation, forged identifiers, and fraudulent manipulation of credits.
+### CPU/GPU uses that same ID
 
-Before implementing a custom EarnApp provider adapter or testing it against a real EarnApp account, obtain written authorization from Bright Data that explicitly covers:
-1. use of the EarnApp account for third-party Rust worker integration and testing;
-2. the permitted registration and authentication mechanism;
-3. the worker protocol, task types, model/runtime requirements, and result/settlement reporting;
-4. CPU/GPU resource sharing eligibility and supported Linux architectures;
-5. use of any test account, sandbox, or test environment and the applicable terms.
+The decompiled DistributedComputeSdkManager starts distributed_compute_sdk.exe with:
 
-Official agreement: [EarnApp User Agreement](https://earnapp.com/user-agreement).
+    --uuid <conf.Uuid>
 
-Until that authorization and a documented interface are available, the project must remain an independent compute-worker implementation. This is a real external dependency, not a missing URL, CLI flag, or local credential.
+The CpuGpuController requires user consent and no earning block, starts the compute SDK, and reports the cpu_gpu_start event. Its worker connects to the distributed-compute service, whose native SDK contains the WebSocket host gate.dcmp.brightdata.com.
 
-## Verification criteria after authorization
+The source also distinguishes the CPU/GPU consent/paused state from the bandwidth service state. However, it does not define a separate CPU/GPU browser-link route.
 
-An EarnApp integration will not be considered complete until all of the following are demonstrated using the authorized interface:
+The /i/ route is different: the application constructs it from a referral code for inviting others. It is not the device account-link route.
 
-- account/device linking completes using the documented flow;
-- the device appears in the intended EarnApp account dashboard;
-- the service reports the same assigned device identity after restart;
-- CPU and GPU eligibility/capabilities are negotiated exactly as documented;
-- a real provider-issued test task is received and completed;
-- provider-side task acceptance is confirmed;
-- CPU/GPU earning records appear in the correct dashboard category;
-- stop/opt-out, token revocation, retry, and device unlinking behave as documented;
-- no secrets, session cookies, or one-time registration URLs are written to logs.
+## Linux versus Windows IDs
 
-A local mock-controller test proves only the independent Edge Compute Protocol; it is not evidence of EarnApp linking, task acceptance, or earnings.
+The recovered EarnApp Linux 1.665.73 Node peer source creates IDs using sdk-<platform>- plus a UUID v4 without hyphens. Its Linux config uses the Node platform, producing sdk-node-..., stores it in /etc/earnapp/uuid, and its register command prints https://earnapp.com/r/<uuid>. That source describes the bandwidth peer engine; the inspected Linux build did not contain a distributed-compute worker, CUDA/DirectML runtime, ONNX GenAI runtime, or GPU job scheduler.
+
+The Windows build's sdk-win identity is the only CPU/GPU-capable account-link identity established by the 1.764.57 evidence. Do not relabel an sdk-node or sdk-android bandwidth identifier as CPU/GPU, and do not claim that a Windows identity format proves Linux compute support.
+
+## Why this project does not generate a fresh sdk-win ID
+
+A new random UUID with an sdk-win prefix would only manufacture the appearance of a Windows app identity. The official app first provisions the installation through its own flow and uses the same persisted ID in its worker. Creating a fresh ID in a Linux Rust process does not perform that provisioning and does not establish that EarnApp will link or accept it.
+
+The formatter therefore requires an existing Windows app ID rather than generating a synthetic one. It is intentionally offline. The project will not call private EarnApp endpoints, forge platform/device metadata, or impersonate the official Windows application.
+
+## Current integration boundary
+
+This repository's edge-compute connect command speaks only the independent Edge Compute Protocol v1 in PROVIDER_API.md. Its worker ID, token, controller tasks, and result outbox are unrelated to EarnApp.
+
+The Windows installer exposes a native compute SDK and its runtime host, but the public contract for third-party registration, compute task delivery, capability negotiation, result submission, and earnings is not established by the source recovery alone. No live private API calls have been made.
+
+A real EarnApp integration requires an authorized/documented provisioning and compute interface. Until then, local URL formatting, offline static analysis, and independent mock-controller tests are the only verified operations.
+
+## Verification criteria
+
+Do not call the link flow successful until all relevant evidence exists:
+
+1. the ID comes from an actual provisioned device installation;
+2. the account-link flow associates it with the intended account;
+3. the device appears in the correct dashboard category;
+4. the worker uses the same assigned ID and is accepted by the provider;
+5. a provider-issued CPU/GPU test task is accepted and completed;
+6. the correct CPU/GPU activity is visible in the account dashboard.
+
+A URL that parses or opens in a browser is not, by itself, evidence of device registration, compute eligibility, task acceptance, or earnings.
