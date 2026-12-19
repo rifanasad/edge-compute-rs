@@ -57,7 +57,7 @@ struct OnnxInferencePayload {
     values: Vec<f32>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct TaskOutcome {
     worker_id: String,
     task_id: String,
