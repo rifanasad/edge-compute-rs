@@ -53,8 +53,8 @@ mod tests {
 
     #[test]
     fn builds_candidate_bandwidth_url_for_node_identifier_shape() {
-        let url =
-            bandwidth_registration_url("sdk-node-0123456789abcdef0123456789abcdef").expect("valid Node ID");
+        let url = bandwidth_registration_url("sdk-node-0123456789abcdef0123456789abcdef")
+            .expect("valid Node ID");
         assert_eq!(
             url.as_str(),
             "https://earnapp.com/r/sdk-node-0123456789abcdef0123456789abcdef"
@@ -75,6 +75,9 @@ mod tests {
     #[test]
     fn rejects_whitespace_and_path_injection() {
         assert!(bandwidth_registration_url(&format!(" {ANDROID_ID}")).is_err());
-        assert!(bandwidth_registration_url("sdk-android-0123456789abcdef0123456789abcdef/extra").is_err());
+        assert!(
+            bandwidth_registration_url("sdk-android-0123456789abcdef0123456789abcdef/extra")
+                .is_err()
+        );
     }
 }
