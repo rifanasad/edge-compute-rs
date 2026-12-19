@@ -5,58 +5,149 @@ use ort::value::Tensor;
 use std::collections::HashMap;
 use std::env;
 use std::path::PathBuf;
-use std::sync::{Mutex, OnceLock};
+use std::thread;
+use tokio::sync::{mpsc, oneshot, OnceCell};
 
 use crate::model;
 use crate::system;
 
 const MAX_TENSOR_ELEMENTS: usize = 131_072;
 const MAX_OUTPUT_ELEMENTS: usize = 65_536;
+const INFERENCE_QUEUE_CAPACITY: usize = 2;
+const MAX_CACHED_SESSIONS: usize = 4;
 
-static ENVIRONMENT: OnceLock<std::result::Result<Environment, String>> = OnceLock::new();
-static SESSIONS: OnceLock<Mutex<HashMap<String, Session>>> = OnceLock::new();
+struct InferenceJob {
+    model_id: String,
+    shape: Vec<usize>,
+    values: Vec<f32>,
+    response: oneshot::Sender<std::result::Result<InferenceResult, String>>,
+}
 
-fn environment() -> Result<&'static Environment> {
-    match ENVIRONMENT.get_or_init(|| {
-        let library = env::var("EDGE_COMPUTE_ONNXRUNTIME_LIBRARY")
-            .map_err(|_| "EDGE_COMPUTE_ONNXRUNTIME_LIBRARY is not set".to_owned())?;
-        let library_path = PathBuf::from(library);
-        if !library_path.is_absolute() || !library_path.is_file() {
-            return Err(format!(
-                "ONNX Runtime library must be an existing absolute file path: {}",
-                library_path.display()
-            ));
-        }
+static INFERENCE_WORKER: OnceCell<mpsc::Sender<InferenceJob>> = OnceCell::const_new();
 
-        let builder = ort::init_from(&library_path)
-            .map_err(|error| format!("failed to load ONNX Runtime library: {error}"))?
-            .with_telemetry(false);
+/// Execute inference on one dedicated OS thread. ONNX Runtime's Environment and
+/// Session stay on that thread; neither is sent across thread boundaries.
+pub async fn infer(
+    model_id: &str,
+    shape: Vec<usize>,
+    values: Vec<f32>,
+) -> Result<InferenceResult> {
+    model::validate_model_id(model_id)?;
+    validate_tensor(&shape, &values)?;
 
-        #[cfg(feature = "onnx-cuda")]
-        let builder = builder.with_execution_providers([ort::ep::CUDA::default().build()]);
+    // Verify the local model is present and hash it before queuing inference.
+    // The worker repeats the check before loading a new session revision.
+    model::model_info(model_id)?;
 
-        builder
-            .build()
-            .map_err(|error| format!("failed to initialize ONNX Runtime: {error}"))
-    }) {
-        Ok(environment) => Ok(environment),
-        Err(error) => bail!(error.clone()),
+    let sender = INFERENCE_WORKER
+        .get_or_try_init(start_worker)
+        .await?;
+
+    let (response, receiver) = oneshot::channel();
+    sender
+        .send(InferenceJob {
+            model_id: model_id.to_owned(),
+            shape,
+            values,
+            response,
+        })
+        .await
+        .map_err(|_| anyhow::anyhow!("ONNX inference worker has stopped"))?;
+
+    receiver
+        .await
+        .map_err(|_| anyhow::anyhow!("ONNX inference worker dropped its response"))?
+        .map_err(anyhow::Error::msg)
+}
+
+async fn start_worker() -> Result<mpsc::Sender<InferenceJob>> {
+    let (sender, receiver) = mpsc::channel(INFERENCE_QUEUE_CAPACITY);
+    let (ready_sender, ready_receiver) = oneshot::channel::<std::result::Result<(), String>>();
+
+    thread::Builder::new()
+        .name("edge-onnx-runtime".to_owned())
+        .spawn(move || {
+            let environment = match create_environment() {
+                Ok(environment) => {
+                    let _ = ready_sender.send(Ok(()));
+                    environment
+                }
+                Err(error) => {
+                    let _ = ready_sender.send(Err(format!("{error:#}")));
+                    return;
+                }
+            };
+
+            inference_worker_loop(environment, receiver);
+        })
+        .context("spawn ONNX Runtime owner thread")?;
+
+    match ready_receiver
+        .await
+        .map_err(|_| anyhow::anyhow!("ONNX Runtime owner thread exited during initialization"))?
+    {
+        Ok(()) => Ok(sender),
+        Err(error) => bail!(error),
     }
 }
 
-pub fn infer(model_id: &str, shape: Vec<usize>, values: Vec<f32>) -> Result<InferenceResult> {
-    model::validate_model_id(model_id)?;
+fn create_environment() -> Result<Environment> {
+    let library = env::var("EDGE_COMPUTE_ONNXRUNTIME_LIBRARY")
+        .context("EDGE_COMPUTE_ONNXRUNTIME_LIBRARY is not set")?;
+    let library_path = PathBuf::from(library);
+    if !library_path.is_absolute() || !library_path.is_file() {
+        bail!(
+            "ONNX Runtime library must be an existing absolute file path: {}",
+            library_path.display()
+        );
+    }
+
+    let builder = ort::init_from(&library_path)
+        .context("load ONNX Runtime shared library")?
+        .with_telemetry(false);
+
+    #[cfg(feature = "onnx-cuda")]
+    let builder = builder.with_execution_providers([ort::ep::CUDA::default().build()]);
+
+    builder
+        .build()
+        .context("initialize ONNX Runtime environment")
+}
+
+fn inference_worker_loop(
+    environment: Environment,
+    mut receiver: mpsc::Receiver<InferenceJob>,
+) {
+    let mut sessions: HashMap<String, Session> = HashMap::new();
+
+    while let Some(job) = receiver.blocking_recv() {
+        let result = infer_on_owner_thread(
+            &environment,
+            &mut sessions,
+            &job.model_id,
+            job.shape,
+            job.values,
+        )
+        .map_err(|error| format!("{error:#}"));
+
+        // A caller may have cancelled while the request was executing. Dropping
+        // the response is safe; the worker remains available for later tasks.
+        let _ = job.response.send(result);
+    }
+}
+
+fn infer_on_owner_thread(
+    environment: &Environment,
+    sessions: &mut HashMap<String, Session>,
+    model_id: &str,
+    shape: Vec<usize>,
+    values: Vec<f32>,
+) -> Result<InferenceResult> {
     validate_tensor(&shape, &values)?;
 
     let model_info = model::model_info(model_id)?;
     let model_path = model::model_path(model_id)?;
     let session_key = format!("{}:{}", model_info.id, model_info.sha256);
-
-    let environment = environment()?;
-    let sessions = SESSIONS.get_or_init(|| Mutex::new(HashMap::new()));
-    let mut sessions = sessions
-        .lock()
-        .map_err(|_| anyhow::anyhow!("ONNX session cache lock is poisoned"))?;
 
     if !sessions.contains_key(&session_key) {
         let session = Session::builder(environment)?
@@ -64,7 +155,7 @@ pub fn infer(model_id: &str, shape: Vec<usize>, values: Vec<f32>) -> Result<Infe
             .commit_from_file(&model_path)
             .with_context(|| format!("load ONNX model '{}'", model_path.display()))?;
 
-        if sessions.len() >= 4 {
+        if sessions.len() >= MAX_CACHED_SESSIONS {
             if let Some(eviction_key) = sessions.keys().next().cloned() {
                 sessions.remove(&eviction_key);
             }
@@ -75,9 +166,10 @@ pub fn infer(model_id: &str, shape: Vec<usize>, values: Vec<f32>) -> Result<Infe
     let session = sessions
         .get_mut(&session_key)
         .context("ONNX session disappeared from cache")?;
+
     let tensor = Tensor::from_array((shape, values.into_boxed_slice()))?;
     let outputs = session.run(ort::inputs![tensor])?;
-    if outputs.is_empty() {
+    if outputs.len() == 0 {
         bail!("ONNX model returned no outputs");
     }
 
@@ -87,10 +179,7 @@ pub fn infer(model_id: &str, shape: Vec<usize>, values: Vec<f32>) -> Result<Infe
     }
 
     Ok(InferenceResult {
-        shape: output_shape
-            .iter()
-            .map(|dimension| *dimension as usize)
-            .collect(),
+        shape: output_shape.iter().map(|dimension| *dimension as usize).collect(),
         values: output_values.to_vec(),
     })
 }
@@ -99,6 +188,7 @@ fn validate_tensor(shape: &[usize], values: &[f32]) -> Result<()> {
     if shape.is_empty() || shape.len() > 8 {
         bail!("tensor shape must contain 1-8 dimensions");
     }
+
     let elements = shape
         .iter()
         .try_fold(1usize, |total, dimension| {
@@ -109,6 +199,7 @@ fn validate_tensor(shape: &[usize], values: &[f32]) -> Result<()> {
             }
         })
         .context("tensor shape is empty or overflows")?;
+
     if elements > MAX_TENSOR_ELEMENTS {
         bail!("tensor is larger than the maximum {MAX_TENSOR_ELEMENTS} elements");
     }
@@ -121,7 +212,7 @@ fn validate_tensor(shape: &[usize], values: &[f32]) -> Result<()> {
     Ok(())
 }
 
-#[derive(serde::Serialize)]
+#[derive(Debug, serde::Serialize)]
 pub struct InferenceResult {
     pub shape: Vec<usize>,
     pub values: Vec<f32>,
