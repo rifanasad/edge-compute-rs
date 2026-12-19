@@ -1,7 +1,8 @@
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
-use edge_compute::{compute, gpu, provider, system};
+use edge_compute::{compute, gpu, model, provider, system};
 use serde::Serialize;
+use std::path::PathBuf;
 use std::time::Instant;
 use tokio::sync::watch;
 use tracing_subscriber::EnvFilter;
@@ -28,6 +29,11 @@ enum Command {
         #[arg(long, value_enum, default_value_t = BackendChoice::Auto)]
         backend: BackendChoice,
     },
+    /// Import and inspect locally cached ONNX models.
+    Model {
+        #[command(subcommand)]
+        action: ModelAction,
+    },
     /// Connect to a compatible, self-hosted Edge Compute Protocol v1 controller.
     Connect {
         #[arg(long)]
@@ -38,6 +44,30 @@ enum Command {
         reserve_memory_mb: u64,
         #[arg(long, default_value_t = 2500)]
         poll_ms: u64,
+    },
+}
+
+#[derive(Subcommand)]
+enum ModelAction {
+    /// Verify SHA-256 and import an ONNX model into the private cache.
+    Add {
+        #[arg(long)]
+        id: String,
+        #[arg(long)]
+        file: PathBuf,
+        #[arg(long)]
+        sha256: String,
+    },
+    /// List locally cached ONNX models.
+    List,
+    /// Run a local ONNX tensor inference (requires --features onnx-runtime).
+    Infer {
+        #[arg(long)]
+        id: String,
+        #[arg(long, value_delimiter = ',')]
+        shape: Vec<usize>,
+        #[arg(long, value_delimiter = ',')]
+        values: Vec<f32>,
     },
 }
 
@@ -106,6 +136,32 @@ async fn main() -> Result<()> {
             };
             println!("{}", serde_json::to_string_pretty(&report)?);
         }
+        Command::Model { action } => match action {
+            ModelAction::Add { id, file, sha256 } => {
+                let info = model::import_model(&id, &file, &sha256)?;
+                println!("{}", serde_json::to_string_pretty(&info)?);
+            }
+            ModelAction::List => {
+                let models = model::list_models()?;
+                println!("{}", serde_json::to_string_pretty(&models)?);
+            }
+            ModelAction::Infer { id, shape, values } => {
+                #[cfg(feature = "onnx-runtime")]
+                {
+                    let result = tokio::task::spawn_blocking(move || {
+                        edge_compute::onnx_runtime::infer(&id, shape, values)
+                    })
+                    .await
+                    .context("ONNX inference task panicked")??;
+                    println!("{}", serde_json::to_string_pretty(&result)?);
+                }
+                #[cfg(not(feature = "onnx-runtime"))]
+                {
+                    let _ = (id, shape, values);
+                    bail!("ONNX inference is not compiled in; rebuild with --features onnx-runtime");
+                }
+            }
+        },
         Command::Connect {
             controller,
             max_load_ratio,
