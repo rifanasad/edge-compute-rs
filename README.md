@@ -84,3 +84,21 @@ ONNX / GenAI model execution, model cache lifecycle, CUDA-specific execution pro
 ## Verification
 
 CI runs formatting, Clippy, unit tests, the optional GPU feature check and AArch64 cross-target checks. A CI check is not evidence that a particular device has a usable GPU driver; run status locally to verify hardware availability.
+
+
+## Prebuilt binaries
+
+Run the **Linux binaries** workflow from the Actions tab or push a version tag such as `v0.1.0`. The workflow builds CPU-only and WGPU-enabled binaries for x86_64 and AArch64 and uploads SHA-256 checksums with the artifacts.
+
+## Install with systemd
+
+From the extracted repository or release bundle containing the service template:
+
+```sh
+sudo sh packaging/install-systemd.sh ./edge-compute
+sudoedit /etc/edge-compute/worker.env
+sudo systemctl enable --now edge-compute
+sudo systemctl status edge-compute
+```
+
+The environment file must contain a controller URL and the token issued by that controller. The template runs as a systemd dynamic user and stores persistent state under `/var/lib/edge-compute`. GPU access may require a systemd override that adds the device's `render` or `video` group, depending on the Linux distribution and driver.
