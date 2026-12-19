@@ -40,6 +40,20 @@ at `/etc/earnapp/uuid`. This is useful forensic context, but it is not an
 EarnApp/Bright Data specification and does not prove that the route, identifier
 format, or registration semantics remain supported.
 
+## Local URL-construction experiment
+
+The Rust CLI now exposes `edge-compute earnapp-link --node-id <ID>`. It
+accepts the supplied Android identifier shape used in the project test case
+(`sdk-android-` + 32 hexadecimal characters) and the community-observed Node
+shape (`sdk-node-` + 32 hexadecimal characters), then formats the candidate
+URL locally. Unit tests verify the exact output for both shapes and reject
+malformed identifiers, whitespace, and path injection.
+
+This proves only the local string-construction hypothesis. The helper performs
+no DNS lookup, HTTP request, browser action, authentication, or device
+registration; it cannot establish that the current EarnApp server accepts the
+route or associates the ID with an account.
+
 The current official interface remains the documented `earnapp register`
 command. Do not treat the community URL pattern as a supported way to create,
 claim, or impersonate a custom provider device. The URL is only a browser

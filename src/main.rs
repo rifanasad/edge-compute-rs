@@ -1,6 +1,6 @@
 use anyhow::{bail, Result};
 use clap::{Parser, Subcommand, ValueEnum};
-use edge_compute::{compute, gpu, model, provider, system};
+use edge_compute::{compute, earnapp, gpu, model, provider, system};
 use serde::Serialize;
 use std::path::PathBuf;
 use std::time::Instant;
@@ -33,6 +33,11 @@ enum Command {
     Model {
         #[command(subcommand)]
         action: ModelAction,
+    },
+    /// Build a candidate EarnApp browser registration URL from an existing device ID.
+    EarnappLink {
+        #[arg(long)]
+        node_id: String,
     },
     /// Connect to a compatible, self-hosted Edge Compute Protocol v1 controller.
     Connect {
@@ -159,6 +164,10 @@ async fn main() -> Result<()> {
                     }
                 }
             }
+        }
+        Command::EarnappLink { node_id } => {
+            let url = earnapp::registration_url(&node_id)?;
+            println!("{url}");
         }
         Command::Connect {
             controller,

@@ -52,6 +52,20 @@ The default binary does not include WGPU or ONNX crates. The ONNX features use d
 
 WGPU and ONNX CUDA are separate backends: WGPU runs the project's portable compute kernels; ONNX CUDA runs supported ONNX model graphs through the native CUDA Execution Provider.
 
+## EarnApp registration URL helper (candidate format)
+
+Build a browser URL from an existing device ID:
+
+~~~sh
+./target/release/edge-compute earnapp-link \\
+  --node-id sdk-android-d804509c27e2491bb425a9e24fa6b36c
+~~~
+
+The command is deliberately offline: it validates the supplied ID and formats
+`https://earnapp.com/r/{node_id}`. It does not contact EarnApp, create an
+identity, authenticate, register the device, or prove that EarnApp accepts this
+URL shape. Use only an identifier you own and verify the result in your browser.
+
 ## Commands
 
 Inspect hardware and resource limits:
