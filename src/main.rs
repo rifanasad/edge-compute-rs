@@ -1,0 +1,135 @@
+mod compute;
+mod gpu;
+mod provider;
+mod system;
+
+use anyhow::{bail, Result};
+use clap::{Parser, Subcommand, ValueEnum};
+use serde::Serialize;
+use std::time::Instant;
+use tracing_subscriber::EnvFilter;
+
+#[derive(Parser)]
+#[command(name = "edge-compute", version, about = "Resource-aware Linux compute worker")]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Print CPU, memory, device identity and GPU inventory.
+    Status,
+    /// Run a local matrix-multiplication workload.
+    Compute {
+        #[arg(long, default_value_t = 64)]
+        size: usize,
+        #[arg(long, value_enum, default_value_t = BackendChoice::Auto)]
+        backend: BackendChoice,
+    },
+    /// Connect to a compatible, self-hosted Edge Compute Protocol v1 controller.
+    Connect {
+        #[arg(long)]
+        controller: String,
+        #[arg(long, default_value_t = 0.70)]
+        max_load_ratio: f64,
+        #[arg(long, default_value_t = 512)]
+        reserve_memory_mb: u64,
+        #[arg(long, default_value_t = 2500)]
+        poll_ms: u64,
+    },
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum BackendChoice {
+    Auto,
+    Cpu,
+    Gpu,
+}
+
+#[derive(Serialize)]
+struct ComputeReport {
+    size: usize,
+    backend: &'static str,
+    elapsed_ms: u128,
+    checksum: f64,
+}
+
+#[tokio::main(flavor = "multi_thread", worker_threads = 2)]
+async fn main() -> Result<()> {
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
+    tracing_subscriber::fmt().with_env_filter(filter).with_target(false).init();
+
+    match Cli::parse().command {
+        Command::Status => {
+            let status = system::snapshot()?;
+            println!("{}", serde_json::to_string_pretty(&status)?);
+        }
+        Command::Compute { size, backend } => {
+            if !(1..=512).contains(&size) {
+                bail!("--size must be between 1 and 512");
+            }
+
+            let a = compute::demo_matrix(size, 17);
+            let b = compute::demo_matrix(size, 43);
+            let started = Instant::now();
+
+            let (output, backend_name) = match backend {
+                BackendChoice::Cpu => {
+                    let result = compute::matmul_cpu(size, &a, &b, system::cpu_worker_budget())?;
+                    (result, "cpu")
+                }
+                BackendChoice::Gpu => {
+                    let result = gpu::matmul(size, &a, &b).await?;
+                    (result, "gpu")
+                }
+                BackendChoice::Auto => {
+                    match gpu::matmul(size, &a, &b).await {
+                        Ok(result) => (result, "gpu"),
+                        Err(error) => {
+                            tracing::debug!(%error, "GPU unavailable; using bounded CPU backend");
+                            let result = compute::matmul_cpu(size, &a, &b, system::cpu_worker_budget())?;
+                            (result, "cpu")
+                        }
+                    }
+                }
+            };
+
+            let report = ComputeReport {
+                size,
+                backend: backend_name,
+                elapsed_ms: started.elapsed().as_millis(),
+                checksum: compute::checksum(&output),
+            };
+            println!("{}", serde_json::to_string_pretty(&report)?);
+        }
+        Command::Connect {
+            controller,
+            max_load_ratio,
+            reserve_memory_mb,
+            poll_ms,
+        } => {
+            if !max_load_ratio.is_finite() || !(0.05..=8.0).contains(&max_load_ratio) {
+                bail!("--max-load-ratio must be between 0.05 and 8.0");
+            }
+            if !(500..=60_000).contains(&poll_ms) {
+                bail!("--poll-ms must be between 500 and 60000");
+            }
+            let token = std::env::var("EDGE_COMPUTE_TOKEN")
+                .map_err(|_| anyhow::anyhow!("EDGE_COMPUTE_TOKEN is required"))?;
+            if token.trim().is_empty() {
+                bail!("EDGE_COMPUTE_TOKEN must not be empty");
+            }
+            provider::run(
+                &controller,
+                &token,
+                max_load_ratio,
+                reserve_memory_mb,
+                poll_ms,
+            )
+            .await?;
+        }
+    }
+
+    Ok(())
+}
