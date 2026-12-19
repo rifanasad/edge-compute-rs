@@ -12,9 +12,8 @@ pub struct GpuInfo {
 
 #[cfg(feature = "gpu-wgpu")]
 pub fn list_adapters() -> Vec<GpuInfo> {
-    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
-    instance
-        .enumerate_adapters(wgpu::Backends::all())
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    pollster::block_on(instance.enumerate_adapters(wgpu::Backends::all()))
         .into_iter()
         .map(|adapter| {
             let info = adapter.get_info();
@@ -42,12 +41,13 @@ pub async fn matmul(n: usize, a: &[f32], b: &[f32]) -> Result<Vec<f32>> {
 
     crate::compute::validate_matrix(n, a, b, crate::compute::MAX_LOCAL_MATRIX_SIZE)?;
 
-    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let adapter = instance
         .request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
             force_fallback_adapter: false,
             compatible_surface: None,
+            apply_limit_buckets: false,
         })
         .await
         .context("no compatible WGPU adapter found")?;
