@@ -42,11 +42,11 @@ Official reference: [Installation instructions and hardware/software requirement
 | GPU compute | Partial: optional WGPU compute kernel; compile and hardware-runtime validation still required |
 | Account/device linking to EarnApp | Not implemented; no public authorized EarnApp API identified |
 | Bandwidth-sharing tunnel/relay | Not implemented |
-| CPU inference / small GenAI | Not implemented |
-| GPU inference | Not implemented beyond the WGPU matrix kernel |
+| CPU inference / small GenAI | Partial: optional ONNX Runtime CPU binding; real model/runtime hardware test pending |
+| GPU inference | Partial: optional ONNX CUDA EP binding; requires compatible native ORT/CUDA/cuDNN at runtime |
 | GPU training | Not implemented |
 | Advanced GenAI / multimodal models | Not implemented |
-| Model download, integrity checks and cache eviction | Not implemented |
+| Model download, integrity checks and cache eviction | Partial: local SHA-256 verified import; no remote downloader or automatic LRU deletion |
 | Task leases, cancellation and workload-specific protocol | Not implemented |
 | CPU/GPU sharing consent and opt-out | Not implemented |
 | EarnApp earnings and reward reporting | Not implemented |
