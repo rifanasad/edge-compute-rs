@@ -138,3 +138,97 @@ async fn worker_registers_executes_and_reports_a_cpu_task() {
         .join()
         .expect("mock controller thread should complete");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn worker_retries_a_persisted_result_after_transient_controller_failure() {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock controller");
+    let address = listener.local_addr().expect("controller address");
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let task_id = format!("task-retry-{}", uuid::Uuid::new_v4());
+    let task_body = serde_json::json!({
+        "id": task_id,
+        "kind": "matmul_f32",
+        "payload": {
+            "n": 2,
+            "a": [1, 2, 3, 4],
+            "b": [5, 6, 7, 8],
+            "backend": "cpu"
+        }
+    })
+    .to_string();
+
+    let server = thread::spawn(move || {
+        let mut first_result: Option<Value> = None;
+
+        for sequence in 0..7 {
+            let (mut stream, _) = listener.accept().expect("accept worker connection");
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .expect("set socket timeout");
+            let (method, target, authorization, body) = read_request(&mut stream);
+            assert_eq!(authorization, "Bearer retry-test-token");
+
+            match sequence {
+                0 | 4 => {
+                    assert_eq!(method, "POST");
+                    assert_eq!(target, "/v1/worker/register");
+                    respond(
+                        &mut stream,
+                        "200 OK",
+                        r#"{"worker_id":"retry-worker","poll_interval_ms":500}"#,
+                    );
+                }
+                1 | 5 => {
+                    assert_eq!(method, "POST");
+                    assert_eq!(target, "/v1/worker/heartbeat");
+                    respond(&mut stream, "200 OK", "{}");
+                }
+                2 => {
+                    assert_eq!(method, "GET");
+                    assert!(target.starts_with("/v1/worker/tasks/next?worker_id=retry-worker"));
+                    respond(&mut stream, "200 OK", &task_body);
+                }
+                3 => {
+                    assert_eq!(method, "POST");
+                    assert!(target.starts_with("/v1/worker/tasks/task-retry-"));
+                    let result: Value = serde_json::from_slice(&body).expect("decode first result");
+                    assert_eq!(result["status"], "completed");
+                    assert_eq!(
+                        result["output"]["values"],
+                        serde_json::json!([19.0, 22.0, 43.0, 50.0])
+                    );
+                    first_result = Some(result);
+                    respond(&mut stream, "503 Service Unavailable", r#"{"retry":true}"#);
+                }
+                6 => {
+                    assert_eq!(method, "POST");
+                    assert!(target.starts_with("/v1/worker/tasks/task-retry-"));
+                    let retried: Value =
+                        serde_json::from_slice(&body).expect("decode retried result");
+                    assert_eq!(
+                        Some(retried),
+                        first_result,
+                        "retry must deliver the exact persisted result without recomputing it"
+                    );
+                    respond(&mut stream, "200 OK", r#"{"accepted":true}"#);
+                    let _ = shutdown_tx.send(true);
+                }
+                _ => unreachable!(),
+            }
+        }
+    });
+
+    let controller = format!("http://{address}");
+    let result = tokio::time::timeout(
+        Duration::from_secs(15),
+        provider::run(&controller, "retry-test-token", 8.0, 0, 500, shutdown_rx),
+    )
+    .await
+    .expect("worker should reconnect and deliver its pending result");
+
+    result.expect("worker session should complete after retry acknowledgement");
+    server
+        .join()
+        .expect("mock controller thread should complete");
+}
+
