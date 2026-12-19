@@ -67,6 +67,27 @@ accepts the route or associates the ID with an account. No CPU/GPU URL
 generator is implemented because its format and registration semantics have
 not been established.
 
+## GitHub Actions static extraction workflow
+
+The repository contains `.github/workflows/earnapp-installer-audit.yml`.
+A normal push verifies that the GitHub-hosted runner can install and invoke
+7-Zip. To process the supplied 1.764.57 installer, manually dispatch
+**EarnApp Windows Installer Static Audit** and provide a public HTTPS
+direct-download URL for that exact file.
+
+The workflow pins the expected SHA-256 to
+`f2b73c252041d93452eaa08498ae3ff1f2c0b1c4e2d937caf560ef948808ba7c`,
+rejects credential/query-bearing URLs, extracts the NSIS container without
+executing the installer, inventories nested archives and PE files, and scans
+keyword counts without printing embedded string contents. Only text reports
+are uploaded as a GitHub Actions artifact; the proprietary installer and
+extracted executable payloads are not republished by this public repository.
+
+This workflow is a static-inspection mechanism, not an EarnApp registration
+client. Its output may identify candidate component files, but it does not
+authorize calling undocumented services, bypassing authentication, or
+fabricating device identities.
+
 ## Authorization gate
 
 The current EarnApp User Agreement (publication/effective date shown as December 2, 2026) says users may not use EarnApp when they are developing a competing product and intend to access EarnApp for competitive purposes. It also prohibits attempts to bypass security/usage controls, unauthorized modification of Bright Data software, impersonation, forged identifiers, and fraudulent manipulation of credits.

@@ -152,6 +152,25 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked --all-targets
 ~~~
 
+## Windows installer static audit
+
+A dedicated GitHub Actions workflow can extract the exact EarnApp Windows
+installer **without executing it**. Open Actions → EarnApp Windows Installer
+Static Audit → Run workflow and provide a public HTTPS direct-download URL for
+the installer. The workflow rejects URLs with credentials or query strings and
+checks the downloaded file against the SHA-256 below before extraction:
+
+```text
+f2b73c252041d93452eaa08498ae3ff1f2c0b1c4e2d937caf560ef948808ba7c
+```
+
+The workflow uploads only text metadata (file inventory, SHA-256 hashes, PE
+types/import names, and keyword counts), not the vendor executables. It never
+runs the installer or extracted binaries. The direct URL must be publicly
+accessible to GitHub-hosted runners and must return the exact file matching
+that digest. A normal push only checks that the NSIS extraction tools are
+available; the manual workflow dispatch performs the extraction.
+
 ## Current limitations
 
 This is an independent compute-worker foundation, not a feature-complete EarnApp replacement.

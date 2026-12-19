@@ -1,0 +1,147 @@
+name: EarnApp Windows Installer Static Audit
+
+on:
+  push:
+    paths:
+      - ".github/workflows/earnapp-installer-audit.yml"
+  workflow_dispatch:
+    inputs:
+      installer_url:
+        description: "Public HTTPS direct-download URL for the exact installer (no query string or credentials)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: earnapp-installer-static-audit
+  cancel-in-progress: false
+
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      EXPECTED_SHA256: f2b73c252041d93452eaa08498ae3ff1f2c0b1c4e2d937caf560ef948808ba7c
+    steps:
+      - name: Install static extraction tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends p7zip-full binutils file
+          7z | head -n 8
+          file --version
+
+      - name: Verify NSIS extractor is available
+        run: |
+          7z i | grep -i -m 3 -E 'NSIS|7z|PE'
+          echo "NSIS static extraction tooling is ready."
+
+      - name: Download exact installer and verify provenance hash
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          INSTALLER_URL: ${{ inputs.installer_url }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          from urllib.parse import urlsplit
+
+          value = os.environ["INSTALLER_URL"].strip()
+          parsed = urlsplit(value)
+          if parsed.scheme != "https" or not parsed.hostname:
+              raise SystemExit("installer_url must be an HTTPS URL")
+          if parsed.username or parsed.password or parsed.query or parsed.fragment:
+              raise SystemExit("installer_url must not contain credentials, query parameters, or a fragment")
+          if parsed.hostname in {"localhost", "127.0.0.1", "::1"}:
+              raise SystemExit("localhost URLs are not allowed")
+          PY
+          mkdir -p work report
+          curl --fail --location --silent --show-error --retry 3 --connect-timeout 20 --max-time 240 \
+            "$INSTALLER_URL" -o work/earnapp-setup-1.764.57.exe
+          printf '%s  %s\n' "$EXPECTED_SHA256" work/earnapp-setup-1.764.57.exe | sha256sum --check -
+          {
+            echo "Installer SHA-256: $EXPECTED_SHA256"
+            echo "Installer file size: $(stat -c '%s' work/earnapp-setup-1.764.57.exe)"
+            echo "Expected product: EarnApp 1.764.57"
+            echo "Expected container: NSIS 3.12"
+          } > report/summary.txt
+
+      - name: Extract NSIS payload without executing it
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          set -euo pipefail
+          mkdir -p work/extracted
+          7z l -slt work/earnapp-setup-1.764.57.exe > report/nsis-listing.txt
+          set +e
+          7z x work/earnapp-setup-1.764.57.exe -owork/extracted -y > report/extraction.log 2>&1
+          code=$?
+          set -e
+          if [ "$code" -gt 1 ]; then
+            cat report/extraction.log
+            exit "$code"
+          fi
+          echo "7-Zip extraction exit code: $code" >> report/summary.txt
+          echo "Installer was never executed." >> report/summary.txt
+
+      - name: Expand nested data archives and inventory extracted files
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          set -euo pipefail
+          for depth in 1 2; do
+            mapfile -d '' archives < <(find work/extracted -type f \( -iname '*.7z' -o -iname '*.zip' -o -iname '*.cab' \) -print0)
+            [ "${#archives[@]}" -gt 0 ] || break
+            for archive in "${archives[@]}"; do
+              target="${archive}.contents"
+              mkdir -p "$target"
+              set +e
+              timeout 120s 7z x "$archive" "-o$target" -y >> report/nested-extraction.log 2>&1
+              code=$?
+              set -e
+              if [ "$code" -gt 1 ]; then
+                echo "WARN depth=$depth archive=$archive exit=$code" >> report/nested-extraction-status.txt
+              else
+                echo "OK depth=$depth archive=$archive exit=$code" >> report/nested-extraction-status.txt
+              fi
+            done
+          done
+          find work/extracted -type f -printf '%P\t%s bytes\n' | sort > report/file-inventory.tsv
+          find work/extracted -type f -print0 | xargs -0 -r sha256sum > report/file-sha256.txt
+          find work/extracted -type f -print0 | xargs -0 -r file > report/file-types.txt
+          count="$(find work/extracted -type f | wc -l)"
+          echo "Extracted file count (including nested data): $count" >> report/summary.txt
+          if [ "$count" -gt 3000 ]; then
+            echo "Refusing to scan more than 3000 extracted files." >&2
+            exit 1
+          fi
+
+      - name: Locate potential compute components using metadata only
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          set -euo pipefail
+          : > report/pe-component-keyword-counts.txt
+          while IFS= read -r -d '' path; do
+            kind="$(file -b "$path" || true)"
+            case "$kind" in
+              *PE32*|*MS-DOS*)
+                printf '\nFILE: %s\nTYPE: %s\n' "${path#work/extracted/}" "$kind" >> report/pe-component-keyword-counts.txt
+                objdump -p "$path" 2>/dev/null | awk '/DLL Name:/ {print}' >> report/pe-component-keyword-counts.txt || true
+                for mode in ascii utf16; do
+                  if [ "$mode" = ascii ]; then
+                    strings -a -n 5 "$path" 2>/dev/null
+                  else
+                    strings -el -n 5 "$path" 2>/dev/null
+                  fi | tr '[:upper:]' '[:lower:]' | grep -Eo 'cpu|gpu|compute|worker|device|register|uuid|cuda|directml|vulkan|opencl|onnx|model|inference|accelerator|task' | sort | uniq -c | sed "s/^/  $mode /" >> report/pe-component-keyword-counts.txt || true
+                done
+                ;;
+            esac
+          done < <(find work/extracted -type f -print0)
+
+      - name: Upload text-only audit report
+        if: github.event_name == 'workflow_dispatch' && always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: earnapp-1.764.57-static-audit-report
+          path: report/
+          if-no-files-found: error
+          retention-days: 7
