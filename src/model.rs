@@ -34,12 +34,14 @@ pub fn model_cache_dir() -> Result<PathBuf> {
         .map(PathBuf::from)
         .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")))
         .context("neither XDG_CACHE_HOME nor HOME is set")?;
-    let directory = base.join("edge-compute").join("models");
+    let app_directory = base.join("edge-compute");
+    let directory = app_directory.join("models");
     fs::create_dir_all(&directory)
         .with_context(|| format!("create model cache {}", directory.display()))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&app_directory, fs::Permissions::from_mode(0o700))?;
         fs::set_permissions(&directory, fs::Permissions::from_mode(0o700))?;
     }
     Ok(directory)
@@ -51,6 +53,15 @@ pub fn model_path(id: &str) -> Result<PathBuf> {
 }
 
 pub fn import_model(id: &str, source: &Path, expected_sha256: &str) -> Result<ModelInfo> {
+    import_model_to(&model_cache_dir()?, id, source, expected_sha256)
+}
+
+fn import_model_to(
+    directory: &Path,
+    id: &str,
+    source: &Path,
+    expected_sha256: &str,
+) -> Result<ModelInfo> {
     validate_model_id(id)?;
     if expected_sha256.len() != 64
         || !expected_sha256.chars().all(|character| character.is_ascii_hexdigit())
@@ -64,12 +75,15 @@ pub fn import_model(id: &str, source: &Path, expected_sha256: &str) -> Result<Mo
         bail!("model source is not a regular file");
     }
     if metadata.len() == 0 || metadata.len() > MAX_MODEL_BYTES {
-        bail!("model size must be between 1 byte and {} MiB", MAX_MODEL_BYTES / 1024 / 1024);
+        bail!(
+            "model size must be between 1 byte and {} MiB",
+            MAX_MODEL_BYTES / 1024 / 1024
+        );
     }
 
-    let directory = model_cache_dir()?;
+    fs::create_dir_all(directory)?;
     let destination = directory.join(format!("{id}.onnx"));
-    let existing_bytes = cache_usage(&directory, Some(&destination))?;
+    let existing_bytes = cache_usage(directory, Some(&destination))?;
     if existing_bytes.saturating_add(metadata.len()) > MAX_MODEL_CACHE_BYTES {
         bail!(
             "model cache quota exceeded: {} MiB maximum",
@@ -130,6 +144,21 @@ pub fn import_model(id: &str, source: &Path, expected_sha256: &str) -> Result<Mo
     })
 }
 
+pub fn model_info(id: &str) -> Result<ModelInfo> {
+    let path = model_path(id)?;
+    let metadata = fs::metadata(&path)
+        .with_context(|| format!("model '{id}' is not installed in the local cache"))?;
+    if !metadata.is_file() || metadata.len() == 0 || metadata.len() > MAX_MODEL_BYTES {
+        bail!("cached model '{id}' is not a valid regular model file");
+    }
+
+    Ok(ModelInfo {
+        id: id.to_owned(),
+        sha256: file_sha256(&path)?,
+        size_bytes: metadata.len(),
+    })
+}
+
 pub fn list_models() -> Result<Vec<ModelInfo>> {
     let directory = model_cache_dir()?;
     let mut models = Vec::new();
@@ -148,14 +177,13 @@ pub fn list_models() -> Result<Vec<ModelInfo>> {
         }
 
         let metadata = fs::metadata(&path)?;
-        if !metadata.is_file() || metadata.len() > MAX_MODEL_BYTES {
+        if !metadata.is_file() || metadata.len() == 0 || metadata.len() > MAX_MODEL_BYTES {
             continue;
         }
 
-        let sha256 = file_sha256(&path)?;
         models.push(ModelInfo {
             id: id.to_owned(),
-            sha256,
+            sha256: file_sha256(&path)?,
             size_bytes: metadata.len(),
         });
     }
@@ -195,11 +223,16 @@ fn file_sha256(path: &Path) -> Result<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{import_model, validate_model_id, MAX_MODEL_BYTES};
+    use super::{import_model_to, validate_model_id, MAX_MODEL_BYTES};
     use sha2::{Digest, Sha256};
     use std::fs;
-    use std::io::Write;
     use uuid::Uuid;
+
+    fn test_directory() -> std::path::PathBuf {
+        let path = std::env::temp_dir().join(format!("edge-model-test-{}", Uuid::new_v4()));
+        fs::create_dir_all(&path).unwrap();
+        path
+    }
 
     #[test]
     fn validates_model_identifiers() {
@@ -210,51 +243,35 @@ mod tests {
 
     #[test]
     fn refuses_model_with_wrong_checksum_without_activating_it() {
-        let root = std::env::temp_dir().join(format!("edge-model-test-{}", Uuid::new_v4()));
-        fs::create_dir_all(&root).unwrap();
+        let root = test_directory();
         let source = root.join("model.onnx");
-        let mut file = fs::File::create(&source).unwrap();
-        file.write_all(b"fake onnx bytes").unwrap();
-        drop(file);
+        fs::write(&source, b"fake onnx bytes").unwrap();
 
-        let previous = std::env::var_os("XDG_CACHE_HOME");
-        std::env::set_var("XDG_CACHE_HOME", &root);
-        let result = import_model("bad-model", &source, &"0".repeat(64));
+        let cache = root.join("cache");
+        let result = import_model_to(&cache, "bad-model", &source, &"0".repeat(64));
         assert!(result.is_err());
+        assert!(!cache.join("bad-model.onnx").exists());
 
-        let directory = root.join("edge-compute").join("models");
-        assert!(!directory.join("bad-model.onnx").exists());
-
-        match previous {
-            Some(value) => std::env::set_var("XDG_CACHE_HOME", value),
-            None => std::env::remove_var("XDG_CACHE_HOME"),
-        }
         fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn imports_model_after_sha256_verification() {
-        let root = std::env::temp_dir().join(format!("edge-model-test-{}", Uuid::new_v4()));
-        fs::create_dir_all(&root).unwrap();
+        let root = test_directory();
         let source = root.join("model.onnx");
         fs::write(&source, b"verified onnx test bytes").unwrap();
         let expected = format!("{:x}", Sha256::digest(b"verified onnx test bytes"));
 
-        let previous = std::env::var_os("XDG_CACHE_HOME");
-        std::env::set_var("XDG_CACHE_HOME", &root);
-        let result = import_model("verified-model", &source, &expected).unwrap();
+        let cache = root.join("cache");
+        let result = import_model_to(&cache, "verified-model", &source, &expected).unwrap();
         assert_eq!(result.sha256, expected);
         assert_eq!(result.size_bytes, b"verified onnx test bytes".len() as u64);
         assert!(result.size_bytes <= MAX_MODEL_BYTES);
         assert_eq!(
-            fs::read(root.join("edge-compute/models/verified-model.onnx")).unwrap(),
+            fs::read(cache.join("verified-model.onnx")).unwrap(),
             b"verified onnx test bytes"
         );
 
-        match previous {
-            Some(value) => std::env::set_var("XDG_CACHE_HOME", value),
-            None => std::env::remove_var("XDG_CACHE_HOME"),
-        }
         fs::remove_dir_all(root).unwrap();
     }
 }
