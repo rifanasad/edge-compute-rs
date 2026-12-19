@@ -144,8 +144,8 @@ impl Outbox {
             bail!("outbox result {} exceeds the size limit", path.display());
         }
         let bytes = fs::read(path)?;
-        Ok(serde_json::from_slice(&bytes)
-            .with_context(|| format!("decode outbox result {}", path.display()))?)
+        serde_json::from_slice(&bytes)
+            .with_context(|| format!("decode outbox result {}", path.display()))
     }
 
     fn acknowledge(&self, path: &Path) -> Result<()> {
@@ -204,14 +204,16 @@ pub async fn run(
                             .clamp(500, 60_000),
                     );
                     match run_session(
-                        &client,
-                        &base,
-                        token,
-                        &response.worker_id,
-                        max_load_ratio,
-                        reserve_memory_mb,
-                        poll_interval,
-                        &outbox,
+                        Session {
+                            client: &client,
+                            base: &base,
+                            token,
+                            worker_id: &response.worker_id,
+                            max_load_ratio,
+                            reserve_memory_mb,
+                            poll_interval,
+                            outbox: &outbox,
+                        },
                         &mut shutdown,
                     )
                     .await
@@ -254,17 +256,31 @@ async fn register(
     decode_json(response, MAX_TASK_BODY_BYTES, "registration response").await
 }
 
-async fn run_session(
-    client: &Client,
-    base: &Url,
-    token: &str,
-    worker_id: &str,
+struct Session<'a> {
+    client: &'a Client,
+    base: &'a Url,
+    token: &'a str,
+    worker_id: &'a str,
     max_load_ratio: f64,
     reserve_memory_mb: u64,
     poll_interval: Duration,
-    outbox: &Outbox,
+    outbox: &'a Outbox,
+}
+
+async fn run_session(
+    session: Session<'_>,
     shutdown: &mut watch::Receiver<bool>,
 ) -> Result<()> {
+    let Session {
+        client,
+        base,
+        token,
+        worker_id,
+        max_load_ratio,
+        reserve_memory_mb,
+        poll_interval,
+        outbox,
+    } = session;
     let mut last_heartbeat = Instant::now() - Duration::from_secs(31);
 
     loop {
