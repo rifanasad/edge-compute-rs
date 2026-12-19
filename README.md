@@ -1,104 +1,143 @@
 # Edge Compute RS
 
-A small, native Linux compute worker written in Rust.
+A native, resource-aware Linux compute worker written in Rust.
 
-This repository is an independent compute runtime. It is not an official EarnApp client and does not impersonate EarnApp or Bright Data devices. It does not implement undocumented EarnApp endpoints or payment flows. A provider can be connected only through a documented, authorized API.
+This repository is an independent compute runtime. It is not an official EarnApp client and does not impersonate EarnApp or Bright Data devices. It does not implement undocumented EarnApp endpoints or payment flows. A third-party provider can be connected only through a documented, authorized API.
 
-## Implemented in this first slice
+## Implemented
 
-- Persistent random device identity stored under the user's state directory with restrictive permissions.
-- Linux CPU, memory and load monitoring using procfs.
-- Resource gate before taking remote work.
-- Bounded CPU matrix-multiplication worker with a fixed thread budget.
-- Optional GPU matrix multiplication through WGPU on Vulkan / GLES.
+- Persistent device identity under a private state directory.
+- Linux CPU, RAM, cgroup CPU quota and cgroup memory-limit awareness.
+- Resource gate before requesting work.
+- Bounded CPU matrix-multiplication worker.
+- Optional WGPU compute backend for Vulkan / GLES.
+- Optional ONNX Runtime inference (dynamic native runtime).
+- SHA-256-verified local model import and private cache with size quotas.
 - HTTPS controller connection with bearer-token authentication.
-- A narrow task protocol: only known compute task types are accepted. No shell, arbitrary executable, plugin download or remote code execution.
-- Retry-by-polling behavior and periodic heartbeat.
-- CI checks for x86_64 and AArch64 Linux.
+- Reconnection with exponential backoff.
+- Heartbeat continues while the worker is resource-paused.
+- Durable result outbox across network failures and restarts.
+- Typed task allowlist, bounded JSON and tensor sizes.
+- Graceful Ctrl-C shutdown.
+- End-to-end mock-controller test for registration, heartbeat, CPU task execution and result reporting.
+- CI checks for x86_64 and AArch64 Linux, with optional GPU and ONNX feature builds.
 
-## GPU build
+## Build variants
 
-The default build has no GPU dependency and stays small:
-
-~~~sh
-cargo build --release
-~~~
-
-Build the optional Vulkan / GLES GPU backend:
+Small CPU worker:
 
 ~~~sh
-cargo build --release --features gpu-wgpu
+cargo build --locked --release
 ~~~
 
-The GPU feature uses WGPU 31.0.1. A working Vulkan or GLES driver and device permissions are required at runtime. GPU availability is detected at runtime; the CPU path remains available.
+Optional Vulkan / GLES compute backend:
+
+~~~sh
+cargo build --locked --release --features gpu-wgpu
+~~~
+
+Optional CPU ONNX Runtime binding:
+
+~~~sh
+cargo build --locked --release --features onnx-runtime
+~~~
+
+Optional CUDA Execution Provider binding:
+
+~~~sh
+cargo build --locked --release --features onnx-cuda
+~~~
+
+The default binary does not include WGPU or ONNX crates. The ONNX features use dynamic loading: the native ONNX Runtime library is installed separately and selected with an absolute path in EDGE_COMPUTE_ONNXRUNTIME_LIBRARY. The CUDA feature requires a matching ONNX Runtime build with CUDA EP plus compatible NVIDIA CUDA and cuDNN libraries. It does not bundle drivers, CUDA, cuDNN, or the ONNX Runtime shared library.
+
+WGPU and ONNX CUDA are separate backends: WGPU runs the project's portable compute kernels; ONNX CUDA runs supported ONNX model graphs through the native CUDA Execution Provider.
 
 ## Commands
 
-Show device and accelerator inventory:
+Inspect hardware and resource limits:
 
 ~~~sh
 ./target/release/edge-compute status
 ~~~
 
-Run a local CPU benchmark:
+Run CPU matrix multiplication:
 
 ~~~sh
 ./target/release/edge-compute compute --size 64 --backend cpu
 ~~~
 
-Run using a GPU if the binary was built with the GPU feature:
-
-~~~sh
-./target/release/edge-compute compute --size 128 --backend gpu
-~~~
-
-Run automatically (try GPU, then fall back to CPU):
+Try WGPU and fall back to CPU:
 
 ~~~sh
 ./target/release/edge-compute compute --size 128 --backend auto
 ~~~
 
-Connect to a self-hosted controller implementing the protocol in docs/PROVIDER_API.md:
+Import a model after computing its SHA-256:
+
+~~~sh
+sha256sum tiny-model.onnx
+./target/release/edge-compute model add --id tiny-model --file tiny-model.onnx --sha256 64-hex-digest
+./target/release/edge-compute model list
+~~~
+
+Run a flat F32 tensor inference (requires the onnx-runtime feature and the native runtime library):
+
+~~~sh
+export EDGE_COMPUTE_ONNXRUNTIME_LIBRARY=/absolute/path/to/libonnxruntime.so
+./target/release/edge-compute model infer --id tiny-model --shape 1,4 --values 0.1,0.2,0.3,0.4
+~~~
+
+Connect to a compatible self-hosted controller:
 
 ~~~sh
 export EDGE_COMPUTE_TOKEN='your-controller-token'
 ./target/release/edge-compute connect --controller https://compute.example.com
 ~~~
 
-For local controller development only, HTTP is accepted on loopback addresses. Tokens must be supplied through the environment and must never be committed.
+The controller can request the onnx_infer_f32 task only when the worker is compiled with onnx-runtime and the requested model is already installed in the local cache. Remote model URLs are not accepted.
 
-## Resource behavior
+Press Ctrl-C for graceful shutdown. Plain HTTP is accepted only for loopback controller development.
 
-- Remote work is not polled while normalized 1-minute load is above the configured threshold.
-- Remote work is not polled when available memory falls below the configured reserve.
-- CPU workers are capped to at most eight threads and one less than the available logical CPU count when possible.
-- Remote matrix jobs are bounded to 128 × 128 in this initial protocol.
-- The worker never takes over the whole device by default.
+## Resource safeguards
 
-## Current limitations
+- Remote jobs are not requested when normalized one-minute system load exceeds the configured threshold.
+- Available memory uses the lower of host MemAvailable and cgroup memory headroom when a cgroup limit is present.
+- CPU workers are constrained by the available parallelism/cgroup CPU quota and capped at eight threads.
+- Remote matrix jobs are limited to 128 × 128.
+- ONNX input tensors are limited to 131,072 F32 elements and 8 dimensions; output is limited to 65,536 elements.
+- The model cache permits at most 512 MiB per model and 1 GiB total.
+- The ONNX session cache retains at most four model revisions. ONNX session calls are serialized to respect ONNX Runtime's session thread-safety contract.
+- Only explicit task types are accepted. There is no remote shell, arbitrary executable, arbitrary model URL or plugin download.
+- Result outbox is private and capped at 128 pending files. If it fills, the worker stops accepting work rather than discarding stored results.
+- Tokens are read from EDGE_COMPUTE_TOKEN, never from command-line arguments.
 
-This is a functional compute-worker foundation, not a feature-complete EarnApp replacement. The uploaded Windows installer is an NSIS package and its embedded payload has not yet been extracted and verified in this environment. No claim is made that its Windows CPU/GPU worker uses the same task types or runtime as this project.
+## systemd
 
-ONNX / GenAI model execution, model cache lifecycle, CUDA-specific execution providers, account OAuth, official EarnApp integration and reward reporting are not implemented. Those require a verified runtime/API specification and, for third-party service connectivity, an authorized integration path. WGPU provides a portable Vulkan/GLES compute path; it is not a substitute for CUDA, DirectML or ONNX Runtime.
+Install the binary and service template:
 
-## Verification
-
-CI runs formatting, Clippy, unit tests, the optional GPU feature check and AArch64 cross-target checks. A CI check is not evidence that a particular device has a usable GPU driver; run status locally to verify hardware availability.
-
-
-## Prebuilt binaries
-
-Run the **Linux binaries** workflow from the Actions tab or push a version tag such as `v0.1.0`. The workflow builds CPU-only and WGPU-enabled binaries for x86_64 and AArch64 and uploads SHA-256 checksums with the artifacts.
-
-## Install with systemd
-
-From the extracted repository or release bundle containing the service template:
-
-```sh
+~~~sh
 sudo sh packaging/install-systemd.sh ./edge-compute
 sudoedit /etc/edge-compute/worker.env
 sudo systemctl enable --now edge-compute
 sudo systemctl status edge-compute
-```
+~~~
 
-The environment file must contain a controller URL and the token issued by that controller. The template runs as a systemd dynamic user and stores persistent state under `/var/lib/edge-compute`. GPU access may require a systemd override that adds the device's `render` or `video` group, depending on the Linux distribution and driver.
+The installer creates a dedicated edge-compute service account. The token file is root-owned and readable only by the service group. State and model cache directories are created under /var/lib/edge-compute and /var/cache/edge-compute. GPU device permissions may require an explicit systemd group override for render or video.
+
+## Protocol and testing
+
+See docs/PROVIDER_API.md for the independent Edge Compute Protocol v1.
+
+~~~sh
+cargo fmt --all -- --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked --all-targets
+~~~
+
+## Current limitations
+
+This is an independent compute-worker foundation, not a feature-complete EarnApp replacement.
+
+The Windows installer available for audit is an NSIS package whose compressed payload has not yet been extracted and verified. No claim is made that Windows private task types, endpoints, SDKs, CUDA/DirectML bootstrap, model packages, bandwidth relay, EarnApp account linking or earnings reporting have been ported.
+
+The ONNX binding is optional and uses the ort Rust wrapper. The native runtime and compatible execution-provider dependencies must be installed separately. Actual model inference has not yet been verified against an installed native runtime and a known-good ONNX model on target hardware.
