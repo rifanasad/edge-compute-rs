@@ -40,10 +40,15 @@ jobs:
       - name: Package the verified extractor for offline inspection
         run: |
           set -euo pipefail
-          resolved="$(readlink -f "$(command -v 7z)")"
+          resolved="/usr/lib/p7zip/7z"
+          if [ ! -x "$resolved" ]; then
+            resolved="$(find /usr/lib/p7zip -maxdepth 1 -type f -name 7z -print -quit)"
+          fi
+          test -n "$resolved" && test -x "$resolved"
           real_dir="$(dirname "$resolved")"
           mkdir -p toolbundle/p7zip
           cp -a "$real_dir"/. toolbundle/p7zip/
+          cp "$resolved" toolbundle/p7zip/7z
           cat > toolbundle/7z <<'SH'
           #!/usr/bin/env bash
           set -euo pipefail
@@ -52,10 +57,11 @@ jobs:
           exec "$P7ZIP_HOME_DIR/7z" "$@"
           SH
           chmod 0755 toolbundle/7z
-          toolbundle/7z i | grep -i -m 1 'NSIS'
+          toolbundle/7z i > toolbundle/7z-info.txt
+          grep -i 'NSIS' toolbundle/7z-info.txt
           {
             echo "Runner: $(uname -sm)"
-            echo "7-Zip resolved executable: $resolved"
+            echo "7-Zip executable: $resolved"
             echo "Extractor SHA-256:"
             find toolbundle -type f -print0 | sort -z | xargs -0 sha256sum
           } > toolbundle/README.txt
