@@ -1,4 +1,4 @@
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, Result};
 use clap::{Parser, Subcommand, ValueEnum};
 use edge_compute::{compute, gpu, model, provider, system};
 use serde::Serialize;
@@ -148,6 +148,7 @@ async fn main() -> Result<()> {
             ModelAction::Infer { id, shape, values } => {
                 #[cfg(feature = "onnx-runtime")]
                 {
+                    use anyhow::Context;
                     let result = tokio::task::spawn_blocking(move || {
                         edge_compute::onnx_runtime::infer(&id, shape, values)
                     })
