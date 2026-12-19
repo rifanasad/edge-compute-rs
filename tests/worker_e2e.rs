@@ -6,6 +6,10 @@ use std::thread;
 use std::time::Duration;
 use tokio::sync::watch;
 
+// These tests share the worker's default state directory and therefore must
+// not run concurrently while exercising the durable result outbox.
+static TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 fn read_request(stream: &mut TcpStream) -> (String, String, String, Vec<u8>) {
     let mut bytes = Vec::new();
     let mut buffer = [0_u8; 4096];
@@ -66,6 +70,7 @@ fn respond(stream: &mut TcpStream, status: &str, body: &str) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn worker_registers_executes_and_reports_a_cpu_task() {
+    let _guard = TEST_LOCK.lock().await;
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock controller");
     let address = listener.local_addr().expect("controller address");
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
@@ -141,6 +146,7 @@ async fn worker_registers_executes_and_reports_a_cpu_task() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn worker_retries_a_persisted_result_after_transient_controller_failure() {
+    let _guard = TEST_LOCK.lock().await;
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock controller");
     let address = listener.local_addr().expect("controller address");
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
