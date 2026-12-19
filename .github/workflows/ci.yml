@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: edge-compute-ci-${{ github.ref }}
@@ -21,22 +21,6 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-      - name: Resolve dependency lockfile
-        run: cargo generate-lockfile
-      - name: Format Rust sources
-        run: cargo fmt --all
-      - name: Commit formatting and lockfile on main
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: |
-          if ! git diff --quiet -- src Cargo.lock; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add src Cargo.lock
-            git commit -m "build: format sources and refresh Cargo.lock"
-            git fetch origin main
-            git rebase origin/main
-            git push origin HEAD:main
-          fi
       - name: Verify format
         run: cargo fmt --all -- --check
       - name: Clippy

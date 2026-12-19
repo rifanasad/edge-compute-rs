@@ -119,6 +119,9 @@ fn import_model_to(
             if copied > MAX_MODEL_BYTES {
                 bail!("model exceeded the maximum allowed size while importing");
             }
+            if existing_bytes.saturating_add(copied) > MAX_MODEL_CACHE_BYTES {
+                bail!("model cache quota exceeded while importing");
+            }
             hasher.update(&buffer[..count]);
             output.write_all(&buffer[..count])?;
         }
@@ -131,6 +134,7 @@ fn import_model_to(
 
         fs::rename(&temporary, &destination)
             .with_context(|| format!("activate model {}", destination.display()))?;
+        File::open(directory)?.sync_all()?;
         Ok(actual_sha256)
     })();
 

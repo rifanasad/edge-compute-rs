@@ -3,11 +3,17 @@ name: Linux binaries
 on:
   workflow_dispatch:
   push:
+    branches:
+      - main
     tags:
       - "v*"
 
 permissions:
   contents: read
+
+concurrency:
+  group: edge-compute-linux-binaries-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -17,42 +23,55 @@ jobs:
       matrix:
         include:
           - target: x86_64-unknown-linux-gnu
-            artifact: linux-x86_64
+            variant: cpu
+            features: ""
+          - target: x86_64-unknown-linux-gnu
+            variant: wgpu
+            features: "--features gpu-wgpu"
+          - target: x86_64-unknown-linux-gnu
+            variant: onnx-cpu
+            features: "--features onnx-runtime"
+          - target: x86_64-unknown-linux-gnu
+            variant: onnx-cuda
+            features: "--features onnx-cuda"
           - target: aarch64-unknown-linux-gnu
-            artifact: linux-aarch64
+            variant: cpu
+            features: ""
+          - target: aarch64-unknown-linux-gnu
+            variant: wgpu
+            features: "--features gpu-wgpu"
+          - target: aarch64-unknown-linux-gnu
+            variant: onnx-cpu
+            features: "--features onnx-runtime"
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu
+          targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
       - name: Install AArch64 linker
         if: matrix.target == 'aarch64-unknown-linux-gnu'
         run: sudo apt-get update && sudo apt-get install -y gcc-aarch64-linux-gnu
-      - name: Configure cross compiler
+      - name: Configure AArch64 cross compiler
         if: matrix.target == 'aarch64-unknown-linux-gnu'
         run: |
           echo 'CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc' >> "$GITHUB_ENV"
           echo 'CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc' >> "$GITHUB_ENV"
-      - name: Build CPU binary
-        run: cargo build --locked --release --target ${{ matrix.target }}
-      - name: Save CPU binary
+      - name: Build binary
+        run: cargo build --locked --release --target "${{ matrix.target }}" ${{ matrix.features }}
+      - name: Package and checksum
         run: |
           mkdir -p dist
-          cp "target/${{ matrix.target }}/release/edge-compute" "dist/edge-compute-${{ matrix.target }}-cpu"
-      - name: Build GPU binary
-        run: cargo build --locked --release --target ${{ matrix.target }} --features gpu-wgpu
-      - name: Save GPU binary and checksums
-        run: |
-          cp "target/${{ matrix.target }}/release/edge-compute" "dist/edge-compute-${{ matrix.target }}-gpu"
+          cp "target/${{ matrix.target }}/release/edge-compute" "dist/edge-compute-${{ matrix.target }}-${{ matrix.variant }}"
           cp README.md LICENSE dist/
+          cp -r docs packaging dist/
           (cd dist && sha256sum edge-compute-* > SHA256SUMS)
-          tar -czf "${{ matrix.artifact }}.tar.gz" -C dist .
+          tar -czf "edge-compute-${{ matrix.target }}-${{ matrix.variant }}.tar.gz" -C dist .
       - uses: actions/upload-artifact@v4
         with:
-          name: edge-compute-${{ matrix.artifact }}
+          name: edge-compute-${{ matrix.target }}-${{ matrix.variant }}
           path: |
             dist/*
-            ${{ matrix.artifact }}.tar.gz
+            edge-compute-${{ matrix.target }}-${{ matrix.variant }}.tar.gz
           if-no-files-found: error
           retention-days: 30
