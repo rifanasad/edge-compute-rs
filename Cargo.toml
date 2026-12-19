@@ -13,7 +13,7 @@ path = "src/main.rs"
 
 [features]
 default = []
-gpu-wgpu = ["dep:wgpu", "dep:bytemuck"]
+gpu-wgpu = ["dep:wgpu", "dep:bytemuck", "dep:pollster"]
 
 [dependencies]
 anyhow = "1"
@@ -28,6 +28,7 @@ url = "2"
 uuid = { version = "1", features = ["v4"] }
 wgpu = { version = "31.0.1", optional = true, default-features = false, features = ["std", "vulkan", "gles", "wgsl"] }
 bytemuck = { version = "1", optional = true, features = ["derive"] }
+pollster = { version = "0.4", optional = true }
 
 [profile.release]
 opt-level = 3
