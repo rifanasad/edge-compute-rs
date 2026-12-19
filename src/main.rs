@@ -149,12 +149,7 @@ async fn main() -> Result<()> {
                 ModelAction::Infer { id, shape, values } => {
                     #[cfg(feature = "onnx-runtime")]
                     {
-                        use anyhow::Context;
-                        let result = tokio::task::spawn_blocking(move || {
-                            edge_compute::onnx_runtime::infer(&id, shape, values)
-                        })
-                        .await
-                        .context("ONNX inference task panicked")??;
+                        let result = edge_compute::onnx_runtime::infer(&id, shape, values).await?;
                         println!("{}", serde_json::to_string_pretty(&result)?);
                     }
                     #[cfg(not(feature = "onnx-runtime"))]
