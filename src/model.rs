@@ -64,7 +64,9 @@ fn import_model_to(
 ) -> Result<ModelInfo> {
     validate_model_id(id)?;
     if expected_sha256.len() != 64
-        || !expected_sha256.chars().all(|character| character.is_ascii_hexdigit())
+        || !expected_sha256
+            .chars()
+            .all(|character| character.is_ascii_hexdigit())
     {
         bail!("--sha256 must contain exactly 64 hexadecimal characters");
     }
@@ -92,8 +94,8 @@ fn import_model_to(
     }
 
     let temporary = directory.join(format!(".{id}.{}.tmp", Uuid::new_v4()));
-    let mut input = File::open(source)
-        .with_context(|| format!("open model source {}", source.display()))?;
+    let mut input =
+        File::open(source).with_context(|| format!("open model source {}", source.display()))?;
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]

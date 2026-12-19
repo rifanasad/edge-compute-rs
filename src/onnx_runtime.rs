@@ -87,7 +87,10 @@ pub fn infer(model_id: &str, shape: Vec<usize>, values: Vec<f32>) -> Result<Infe
     }
 
     Ok(InferenceResult {
-        shape: output_shape.iter().map(|dimension| *dimension as usize).collect(),
+        shape: output_shape
+            .iter()
+            .map(|dimension| *dimension as usize)
+            .collect(),
         values: output_values.to_vec(),
     })
 }

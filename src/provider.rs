@@ -547,7 +547,9 @@ async fn execute_task(worker_id: &str, task: TaskEnvelope) -> TaskOutcome {
                         };
                         match tokio::task::spawn_blocking(move || {
                             crate::onnx_runtime::infer(&model_id, payload.shape, payload.values)
-                        }).await {
+                        })
+                        .await
+                        {
                             Ok(Ok(output)) => TaskOutcome {
                                 worker_id: worker_id.to_owned(),
                                 task_id,

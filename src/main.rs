@@ -136,33 +136,35 @@ async fn main() -> Result<()> {
             };
             println!("{}", serde_json::to_string_pretty(&report)?);
         }
-        Command::Model { action } => match action {
-            ModelAction::Add { id, file, sha256 } => {
-                let info = model::import_model(&id, &file, &sha256)?;
-                println!("{}", serde_json::to_string_pretty(&info)?);
-            }
-            ModelAction::List => {
-                let models = model::list_models()?;
-                println!("{}", serde_json::to_string_pretty(&models)?);
-            }
-            ModelAction::Infer { id, shape, values } => {
-                #[cfg(feature = "onnx-runtime")]
-                {
-                    use anyhow::Context;
-                    let result = tokio::task::spawn_blocking(move || {
-                        edge_compute::onnx_runtime::infer(&id, shape, values)
-                    })
-                    .await
-                    .context("ONNX inference task panicked")??;
-                    println!("{}", serde_json::to_string_pretty(&result)?);
+        Command::Model { action } => {
+            match action {
+                ModelAction::Add { id, file, sha256 } => {
+                    let info = model::import_model(&id, &file, &sha256)?;
+                    println!("{}", serde_json::to_string_pretty(&info)?);
                 }
-                #[cfg(not(feature = "onnx-runtime"))]
-                {
-                    let _ = (id, shape, values);
-                    bail!("ONNX inference is not compiled in; rebuild with --features onnx-runtime");
+                ModelAction::List => {
+                    let models = model::list_models()?;
+                    println!("{}", serde_json::to_string_pretty(&models)?);
+                }
+                ModelAction::Infer { id, shape, values } => {
+                    #[cfg(feature = "onnx-runtime")]
+                    {
+                        use anyhow::Context;
+                        let result = tokio::task::spawn_blocking(move || {
+                            edge_compute::onnx_runtime::infer(&id, shape, values)
+                        })
+                        .await
+                        .context("ONNX inference task panicked")??;
+                        println!("{}", serde_json::to_string_pretty(&result)?);
+                    }
+                    #[cfg(not(feature = "onnx-runtime"))]
+                    {
+                        let _ = (id, shape, values);
+                        bail!("ONNX inference is not compiled in; rebuild with --features onnx-runtime");
+                    }
                 }
             }
-        },
+        }
         Command::Connect {
             controller,
             max_load_ratio,
