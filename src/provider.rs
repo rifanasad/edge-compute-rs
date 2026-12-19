@@ -162,13 +162,15 @@ impl Outbox {
     }
 }
 
+#[cfg(feature = "onnx-runtime")]
 fn supported_tasks() -> Vec<&'static str> {
-    let mut tasks = vec!["matmul_f32"];
-    #[cfg(feature = "onnx-runtime")]
-    tasks.push("onnx_infer_f32");
-    tasks
+    vec!["matmul_f32", "onnx_infer_f32"]
 }
 
+#[cfg(not(feature = "onnx-runtime"))]
+fn supported_tasks() -> Vec<&'static str> {
+    vec!["matmul_f32"]
+}
 pub async fn run(
     controller: &str,
     token: &str,
