@@ -23,7 +23,7 @@ pub fn validate_matrix(n: usize, a: &[f32], b: &[f32], max_size: usize) -> Resul
 pub fn matmul_cpu(n: usize, a: &[f32], b: &[f32], workers: usize) -> Result<Vec<f32>> {
     validate_matrix(n, a, b, MAX_LOCAL_MATRIX_SIZE)?;
     let workers = workers.max(1).min(n).min(8);
-    let rows_per_worker = (n + workers - 1) / workers;
+    let rows_per_worker = n.div_ceil(workers);
     let mut output = vec![0.0_f32; n * n];
 
     thread::scope(|scope| {
