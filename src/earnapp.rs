@@ -36,7 +36,6 @@ pub fn bandwidth_registration_url(node_id: &str) -> Result<Url> {
     Ok(url)
 }
 
-
 /// Build the Windows EarnApp account-link URL from an existing Windows app ID.
 ///
 /// Static inspection of EarnApp Windows 1.764.57 shows that the desktop app
