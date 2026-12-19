@@ -122,8 +122,13 @@ fn cgroup_memory_info() -> Option<(u64, u64)> {
         let v2_limit = fs::read_to_string("/sys/fs/cgroup/memory.max").ok();
         let v2_current = fs::read_to_string("/sys/fs/cgroup/memory.current").ok();
         if let (Some(limit), Some(current)) = (v2_limit, v2_current) {
-            if let (Some(limit), Ok(current)) = (parse_memory_limit(&limit), current.trim().parse::<u64>()) {
-                return Some((limit.saturating_sub(current) / 1024 / 1024, limit / 1024 / 1024));
+            if let (Some(limit), Ok(current)) =
+                (parse_memory_limit(&limit), current.trim().parse::<u64>())
+            {
+                return Some((
+                    limit.saturating_sub(current) / 1024 / 1024,
+                    limit / 1024 / 1024,
+                ));
             }
         }
 
@@ -131,7 +136,10 @@ fn cgroup_memory_info() -> Option<(u64, u64)> {
         let v1_current = fs::read_to_string("/sys/fs/cgroup/memory/memory.usage_in_bytes").ok()?;
         let limit = parse_memory_limit(&v1_limit)?;
         let current = v1_current.trim().parse::<u64>().ok()?;
-        Some((limit.saturating_sub(current) / 1024 / 1024, limit / 1024 / 1024))
+        Some((
+            limit.saturating_sub(current) / 1024 / 1024,
+            limit / 1024 / 1024,
+        ))
     }
     #[cfg(not(target_os = "linux"))]
     {
@@ -202,10 +210,7 @@ fn load_average_1m() -> Option<f64> {
 }
 
 fn valid_device_id(value: &str) -> bool {
-    (16..=64).contains(&value.len())
-        && value
-            .chars()
-            .all(|c| c.is_ascii_hexdigit() || c == '-')
+    (16..=64).contains(&value.len()) && value.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
 }
 
 fn device_id() -> Result<String> {

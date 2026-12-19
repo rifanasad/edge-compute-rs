@@ -101,7 +101,9 @@ impl Outbox {
             bail!("serialized task result exceeds the outbox size limit");
         }
 
-        let temporary = self.directory.join(format!(".{}.{}.tmp", Uuid::new_v4(), "result"));
+        let temporary = self
+            .directory
+            .join(format!(".{}.{}.tmp", Uuid::new_v4(), "result"));
         let mut options = OpenOptions::new();
         options.write(true).create_new(true);
         #[cfg(unix)]
@@ -127,7 +129,10 @@ impl Outbox {
     fn pending_paths(&self) -> Result<Vec<PathBuf>> {
         let mut paths = fs::read_dir(&self.directory)?
             .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-            .filter(|path| path.extension().is_some_and(|extension| extension == "json"))
+            .filter(|path| {
+                path.extension()
+                    .is_some_and(|extension| extension == "json")
+            })
             .collect::<Vec<_>>();
         paths.sort();
         Ok(paths)
@@ -193,7 +198,10 @@ pub async fn run(
                 } else {
                     info!(worker_id = %response.worker_id, "registered with controller");
                     let poll_interval = Duration::from_millis(
-                        response.poll_interval_ms.unwrap_or(poll_ms).clamp(500, 60_000),
+                        response
+                            .poll_interval_ms
+                            .unwrap_or(poll_ms)
+                            .clamp(500, 60_000),
                     );
                     match run_session(
                         &client,
@@ -380,10 +388,7 @@ async fn decode_json<T: for<'de> Deserialize<'de>>(
     serde_json::from_slice(&bytes).with_context(|| format!("invalid {description}"))
 }
 
-async fn sleep_or_shutdown(
-    shutdown: &mut watch::Receiver<bool>,
-    duration: Duration,
-) -> bool {
+async fn sleep_or_shutdown(shutdown: &mut watch::Receiver<bool>, duration: Duration) -> bool {
     tokio::select! {
         _ = sleep(duration) => false,
         changed = shutdown.changed() => changed.is_err() || *shutdown.borrow(),
