@@ -23,7 +23,7 @@ const MAX_OUTBOX_FILES: usize = 128;
 struct RegistrationRequest {
     device: system::SystemSnapshot,
     agent_version: &'static str,
-    supported_tasks: [&'static str; 1],
+    supported_tasks: Vec<&'static str>,
 }
 
 #[derive(Deserialize)]
@@ -47,6 +47,14 @@ struct MatrixPayload {
     b: Vec<f32>,
     #[serde(default)]
     backend: Option<String>,
+}
+
+#[cfg(feature = "onnx-runtime")]
+#[derive(Deserialize)]
+struct OnnxInferencePayload {
+    model_id: String,
+    shape: Vec<usize>,
+    values: Vec<f32>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -154,6 +162,13 @@ impl Outbox {
     }
 }
 
+fn supported_tasks() -> Vec<&'static str> {
+    let mut tasks = vec!["matmul_f32"];
+    #[cfg(feature = "onnx-runtime")]
+    tasks.push("onnx_infer_f32");
+    tasks
+}
+
 pub async fn run(
     controller: &str,
     token: &str,
@@ -188,7 +203,7 @@ pub async fn run(
         let registration = RegistrationRequest {
             device: system::snapshot()?,
             agent_version: env!("CARGO_PKG_VERSION"),
-            supported_tasks: ["matmul_f32"],
+            supported_tasks: supported_tasks(),
         };
 
         match register(&client, &base, token, &registration).await {
@@ -518,6 +533,65 @@ async fn execute_task(worker_id: &str, task: TaskEnvelope) -> TaskOutcome {
                 format!("invalid matrix payload: {error}"),
             ),
         },
+        "onnx_infer_f32" => {
+            #[cfg(feature = "onnx-runtime")]
+            {
+                match serde_json::from_value::<OnnxInferencePayload>(task.payload) {
+                    Ok(payload) => {
+                        let task_id = task.id;
+                        let model_id = payload.model_id;
+                        let backend = if cfg!(feature = "onnx-cuda") {
+                            "onnxruntime-cuda"
+                        } else {
+                            "onnxruntime-cpu"
+                        };
+                        match tokio::task::spawn_blocking(move || {
+                            crate::onnx_runtime::infer(&model_id, payload.shape, payload.values)
+                        }).await {
+                            Ok(Ok(output)) => TaskOutcome {
+                                worker_id: worker_id.to_owned(),
+                                task_id,
+                                status: "completed".into(),
+                                backend: Some(backend.into()),
+                                elapsed_ms: started.elapsed().as_millis(),
+                                output: Some(json!({
+                                    "shape": output.shape,
+                                    "values": output.values
+                                })),
+                                error: None,
+                            },
+                            Ok(Err(error)) => rejected(
+                                worker_id,
+                                &task_id,
+                                started,
+                                format!("ONNX inference failed: {error}"),
+                            ),
+                            Err(error) => rejected(
+                                worker_id,
+                                &task_id,
+                                started,
+                                format!("ONNX worker task failed: {error}"),
+                            ),
+                        }
+                    }
+                    Err(error) => rejected(
+                        worker_id,
+                        &task.id,
+                        started,
+                        format!("invalid ONNX inference payload: {error}"),
+                    ),
+                }
+            }
+            #[cfg(not(feature = "onnx-runtime"))]
+            {
+                rejected(
+                    worker_id,
+                    &task.id,
+                    started,
+                    "ONNX inference is disabled in this build".into(),
+                )
+            }
+        }
         _ => rejected(
             worker_id,
             &task.id,
