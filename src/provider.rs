@@ -548,7 +548,7 @@ async fn execute_task(worker_id: &str, task: TaskEnvelope) -> TaskOutcome {
                         match crate::onnx_runtime::infer(&model_id, payload.shape, payload.values)
                             .await
                         {
-                            Ok(Ok(output)) => TaskOutcome {
+                            Ok(output) => TaskOutcome {
                                 worker_id: worker_id.to_owned(),
                                 task_id,
                                 status: "completed".into(),
@@ -560,17 +560,11 @@ async fn execute_task(worker_id: &str, task: TaskEnvelope) -> TaskOutcome {
                                 })),
                                 error: None,
                             },
-                            Ok(Err(error)) => rejected(
-                                worker_id,
-                                &task_id,
-                                started,
-                                format!("ONNX inference failed: {error}"),
-                            ),
                             Err(error) => rejected(
                                 worker_id,
                                 &task_id,
                                 started,
-                                format!("ONNX inference request failed: {error}"),
+                                format!("ONNX inference failed: {error}"),
                             ),
                         }
                     }
