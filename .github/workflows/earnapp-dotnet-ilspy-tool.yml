@@ -34,9 +34,9 @@ jobs:
           set -euo pipefail
           dotnet_bin="$(readlink -f "$(command -v dotnet)")"
           dotnet_root="$(dirname "$dotnet_bin")"
-          runtime_version="$(dotnet --list-runtimes | awk '$1 == "Microsoft.NETCore.App" && $2 ~ /^8\\./ {v=$2} END {print v}')"
+          runtime_version="$(dotnet --list-runtimes | sed -n 's/^Microsoft.NETCore.App \\([0-9][^ ]*\\) .*/\\1/p' | grep '^8[.]' | sort -V | tail -n 1)"
           test -n "$runtime_version"
-          hostfxr_version="$(find "$dotnet_root/host/fxr" -mindepth 1 -maxdepth 1 -type d -printf '%f\\n' | sort -V | tail -n 1)"
+          hostfxr_version="$(find "$dotnet_root/host/fxr" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort -V | tail -n 1)"
           test -n "$hostfxr_version"
           mkdir -p bundle/dotnet/host/fxr bundle/dotnet/shared/Microsoft.NETCore.App
           cp "$dotnet_bin" bundle/dotnet/dotnet
