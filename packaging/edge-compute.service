@@ -5,11 +5,12 @@ After=network-online.target
 
 [Service]
 Type=simple
-DynamicUser=yes
+User=edge-compute
+Group=edge-compute
 StateDirectory=edge-compute
 StateDirectoryMode=0700
 Environment=XDG_STATE_HOME=/var/lib
-EnvironmentFile=-/etc/edge-compute/worker.env
+EnvironmentFile=/etc/edge-compute/worker.env
 ExecStart=/usr/local/bin/edge-compute connect --controller ${EDGE_COMPUTE_CONTROLLER} --max-load-ratio 0.70 --reserve-memory-mb 512 --poll-ms 2500
 Restart=always
 RestartSec=5
