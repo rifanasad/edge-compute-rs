@@ -45,7 +45,12 @@ fn read_request(stream: &mut TcpStream) -> (String, String, String, Vec<u8>) {
         bytes.extend_from_slice(&buffer[..count]);
     }
 
-    (method, target, authorization, bytes[body_start..expected].to_vec())
+    (
+        method,
+        target,
+        authorization,
+        bytes[body_start..expected].to_vec(),
+    )
 }
 
 fn respond(stream: &mut TcpStream, status: &str, body: &str) {
@@ -53,7 +58,9 @@ fn respond(stream: &mut TcpStream, status: &str, body: &str) {
         "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
-    stream.write_all(response.as_bytes()).expect("write response");
+    stream
+        .write_all(response.as_bytes())
+        .expect("write response");
     stream.flush().expect("flush response");
 }
 
@@ -106,7 +113,10 @@ async fn worker_registers_executes_and_reports_a_cpu_task() {
                     assert_eq!(result["task_id"], "task-e2e");
                     assert_eq!(result["status"], "completed");
                     assert_eq!(result["backend"], "cpu");
-                    assert_eq!(result["output"]["values"], serde_json::json!([19.0, 22.0, 43.0, 50.0]));
+                    assert_eq!(
+                        result["output"]["values"],
+                        serde_json::json!([19.0, 22.0, 43.0, 50.0])
+                    );
                     respond(&mut stream, "200 OK", "{}");
                     let _ = shutdown_tx.send(true);
                 }
@@ -118,18 +128,13 @@ async fn worker_registers_executes_and_reports_a_cpu_task() {
     let controller = format!("http://{address}");
     let result = tokio::time::timeout(
         Duration::from_secs(15),
-        provider::run(
-            &controller,
-            "e2e-test-token",
-            8.0,
-            0,
-            500,
-            shutdown_rx,
-        ),
+        provider::run(&controller, "e2e-test-token", 8.0, 0, 500, shutdown_rx),
     )
     .await
     .expect("worker should stop after the controller reports the result");
 
     result.expect("worker session should complete without error");
-    server.join().expect("mock controller thread should complete");
+    server
+        .join()
+        .expect("mock controller thread should complete");
 }
