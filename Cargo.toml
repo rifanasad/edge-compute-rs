@@ -26,7 +26,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 url = "2"
 uuid = { version = "1", features = ["v4"] }
-wgpu = { version = "31.0.1", optional = true, default-features = false, features = ["std", "parking_lot", "vulkan", "gles", "wgsl"] }
+wgpu = { version = "31.0.1", optional = true, default-features = false, features = ["std", "vulkan", "gles", "wgsl"] }
 bytemuck = { version = "1", optional = true, features = ["derive"] }
 
 [profile.release]
