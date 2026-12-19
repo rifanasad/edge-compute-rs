@@ -1,0 +1,84 @@
+name: Build portable ILSpy for EarnApp static inspection
+
+on:
+  push:
+    paths:
+      - ".github/workflows/earnapp-dotnet-ilspy-tool.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: earnapp-ilspy-tool
+  cancel-in-progress: true
+
+jobs:
+  build-ilspy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Install .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Install pinned ILSpy command-line tool
+        run: |
+          set -euo pipefail
+          mkdir -p bundle/tools bundle/dotnet
+          dotnet tool install ilspycmd --tool-path "$PWD/bundle/tools" --version 9.1.0.7988
+
+      - name: Bundle matching .NET runtime
+        run: |
+          set -euo pipefail
+          dotnet_bin="$(readlink -f "$(command -v dotnet)")"
+          dotnet_root="$(dirname "$dotnet_bin")"
+          runtime_version="$(dotnet --list-runtimes | awk '$1 == "Microsoft.NETCore.App" && $2 ~ /^8\\./ {v=$2} END {print v}')"
+          test -n "$runtime_version"
+          hostfxr_version="$(find "$dotnet_root/host/fxr" -mindepth 1 -maxdepth 1 -type d -printf '%f\\n' | sort -V | tail -n 1)"
+          test -n "$hostfxr_version"
+          mkdir -p bundle/dotnet/host/fxr bundle/dotnet/shared/Microsoft.NETCore.App
+          cp "$dotnet_bin" bundle/dotnet/dotnet
+          cp -a "$dotnet_root/host/fxr/$hostfxr_version" bundle/dotnet/host/fxr/
+          cp -a "$dotnet_root/shared/Microsoft.NETCore.App/$runtime_version" bundle/dotnet/shared/Microsoft.NETCore.App/
+          cat > bundle/ilspycmd <<'SH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          here="$(cd "$(dirname "$0")" && pwd)"
+          export DOTNET_ROOT="$here/dotnet"
+          export DOTNET_MULTILEVEL_LOOKUP=0
+          tool_dll="$(find "$here/tools/.store/ilspycmd" -type f -name ilspycmd.dll -print -quit)"
+          test -n "$tool_dll"
+          exec "$DOTNET_ROOT/dotnet" "$tool_dll" "$@"
+          SH
+          chmod 0755 bundle/ilspycmd
+          {
+            echo "ILSpy CLI: 9.1.0.7988"
+            echo ".NET runtime: $runtime_version"
+            echo ".NET hostfxr: $hostfxr_version"
+            echo "Architecture: $(uname -m)"
+            echo "ILSpy CLI version:"
+            bundle/ilspycmd --version
+            echo "Runtime list:"
+            DOTNET_ROOT="$PWD/bundle/dotnet" bundle/dotnet/dotnet --list-runtimes
+          } > bundle/README.txt
+          bundle/ilspycmd --help > bundle/help.txt
+
+      - name: Create portable decompiler archive
+        run: |
+          set -euo pipefail
+          chmod -R u+rwX bundle
+          zip -qr ilspycmd-runtime-linux-x86_64.zip bundle
+          sha256sum ilspycmd-runtime-linux-x86_64.zip > ilspycmd-runtime-linux-x86_64.zip.sha256
+          ls -lh ilspycmd-runtime-linux-x86_64.zip
+
+      - name: Upload portable decompiler
+        uses: actions/upload-artifact@v4
+        with:
+          name: ilspycmd-runtime-linux-x86_64
+          path: |
+            ilspycmd-runtime-linux-x86_64.zip
+            ilspycmd-runtime-linux-x86_64.zip.sha256
+          if-no-files-found: error
+          retention-days: 7
