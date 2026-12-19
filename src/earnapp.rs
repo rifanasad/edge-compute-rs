@@ -21,7 +21,7 @@ pub fn bandwidth_registration_url(node_id: &str) -> Result<Url> {
         bail!("node ID must not contain leading or trailing whitespace");
     }
 
-    let suffix = NODE_ID_PREFIXES
+    let suffix = BANDWIDTH_NODE_ID_PREFIXES
         .iter()
         .find_map(|prefix| node_id.strip_prefix(prefix))
         .ok_or_else(|| {
@@ -32,7 +32,7 @@ pub fn bandwidth_registration_url(node_id: &str) -> Result<Url> {
         bail!("node ID suffix must contain exactly 32 hexadecimal characters");
     }
 
-    let url = Url::parse(&format!("{REGISTRATION_URL_PREFIX}{node_id}"))?;
+    let url = Url::parse(&format!("{BANDWIDTH_REGISTRATION_URL_PREFIX}{node_id}"))?;
     Ok(url)
 }
 
@@ -44,7 +44,7 @@ mod tests {
 
     #[test]
     fn builds_candidate_bandwidth_url_for_supplied_android_device_id() {
-        let url = registration_url(ANDROID_ID).expect("valid Android node ID");
+        let url = bandwidth_registration_url(ANDROID_ID).expect("valid Android node ID");
         assert_eq!(
             url.as_str(),
             "https://earnapp.com/r/sdk-android-d804509c27e2491bb425a9e24fa6b36c"
@@ -54,7 +54,7 @@ mod tests {
     #[test]
     fn builds_candidate_bandwidth_url_for_node_identifier_shape() {
         let url =
-            registration_url("sdk-node-0123456789abcdef0123456789abcdef").expect("valid Node ID");
+            bandwidth_registration_url("sdk-node-0123456789abcdef0123456789abcdef").expect("valid Node ID");
         assert_eq!(
             url.as_str(),
             "https://earnapp.com/r/sdk-node-0123456789abcdef0123456789abcdef"
@@ -63,18 +63,18 @@ mod tests {
 
     #[test]
     fn rejects_unknown_prefix() {
-        assert!(registration_url("sdk-ios-0123456789abcdef0123456789abcdef").is_err());
+        assert!(bandwidth_registration_url("sdk-ios-0123456789abcdef0123456789abcdef").is_err());
     }
 
     #[test]
     fn rejects_wrong_length_or_non_hex_suffix() {
-        assert!(registration_url("sdk-android-0123456789abcdef").is_err());
-        assert!(registration_url("sdk-android-0123456789abcdef0123456789abcg").is_err());
+        assert!(bandwidth_registration_url("sdk-android-0123456789abcdef").is_err());
+        assert!(bandwidth_registration_url("sdk-android-0123456789abcdef0123456789abcg").is_err());
     }
 
     #[test]
     fn rejects_whitespace_and_path_injection() {
-        assert!(registration_url(&format!(" {ANDROID_ID}")).is_err());
-        assert!(registration_url("sdk-android-0123456789abcdef0123456789abcdef/extra").is_err());
+        assert!(bandwidth_registration_url(&format!(" {ANDROID_ID}")).is_err());
+        assert!(bandwidth_registration_url("sdk-android-0123456789abcdef0123456789abcdef/extra").is_err());
     }
 }
