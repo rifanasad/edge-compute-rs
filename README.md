@@ -128,6 +128,8 @@ The installer creates a dedicated edge-compute service account. The token file i
 
 See docs/PROVIDER_API.md for the independent Edge Compute Protocol v1.
 
+EarnApp account linking and the authorization requirements for a future provider adapter are documented in [docs/EARNAPP_LINKING.md](docs/EARNAPP_LINKING.md).
+
 ~~~sh
 cargo fmt --all -- --check
 cargo clippy --locked --all-targets -- -D warnings
