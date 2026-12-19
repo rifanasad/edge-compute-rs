@@ -1,21 +1,22 @@
-//! Local construction of a candidate EarnApp browser-registration URL.
+//! Local construction of a candidate EarnApp bandwidth-device browser-registration URL.
 //!
 //! This module performs no network requests and does not authenticate or register
-//! a device. It only validates a supplied device identifier and formats the
-//! community-observed URL shape for a user to inspect and open themselves.
+//! a device. It only validates an existing bandwidth-device identifier and formats the
+//! community-observed URL shape for a user to inspect and open themselves. It
+//! does not create or register a CPU/GPU device.
 
 use anyhow::{bail, Result};
 use url::Url;
 
-const REGISTRATION_URL_PREFIX: &str = "https://earnapp.com/r/";
-const NODE_ID_PREFIXES: [&str; 2] = ["sdk-android-", "sdk-node-"];
+const BANDWIDTH_REGISTRATION_URL_PREFIX: &str = "https://earnapp.com/r/";
+const BANDWIDTH_NODE_ID_PREFIXES: [&str; 2] = ["sdk-android-", "sdk-node-"];
 const NODE_ID_HEX_LEN: usize = 32;
 
-/// Build a candidate browser-registration URL from an existing device ID.
+/// Build a candidate browser-registration URL from an existing bandwidth device ID.
 ///
 /// Supported identifier shapes are the observed Android and Node prefixes,
 /// followed by exactly 32 hexadecimal characters. No network traffic occurs.
-pub fn registration_url(node_id: &str) -> Result<Url> {
+pub fn bandwidth_registration_url(node_id: &str) -> Result<Url> {
     if node_id.trim() != node_id {
         bail!("node ID must not contain leading or trailing whitespace");
     }
@@ -37,12 +38,12 @@ pub fn registration_url(node_id: &str) -> Result<Url> {
 
 #[cfg(test)]
 mod tests {
-    use super::registration_url;
+    use super::bandwidth_registration_url;
 
     const ANDROID_ID: &str = "sdk-android-d804509c27e2491bb425a9e24fa6b36c";
 
     #[test]
-    fn builds_candidate_url_for_supplied_android_device_id() {
+    fn builds_candidate_bandwidth_url_for_supplied_android_device_id() {
         let url = registration_url(ANDROID_ID).expect("valid Android node ID");
         assert_eq!(
             url.as_str(),
@@ -51,7 +52,7 @@ mod tests {
     }
 
     #[test]
-    fn builds_candidate_url_for_node_identifier_shape() {
+    fn builds_candidate_bandwidth_url_for_node_identifier_shape() {
         let url =
             registration_url("sdk-node-0123456789abcdef0123456789abcdef").expect("valid Node ID");
         assert_eq!(

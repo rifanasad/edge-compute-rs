@@ -34,8 +34,10 @@ enum Command {
         #[command(subcommand)]
         action: ModelAction,
     },
-    /// Build a candidate EarnApp browser registration URL from an existing device ID.
-    EarnappLink {
+    /// Build a candidate browser URL for an existing EarnApp bandwidth device ID.
+    /// This does not create a device or register a CPU/GPU worker.
+    #[command(name = "earnapp-bandwidth-link", alias = "earnapp-link")]
+    EarnappBandwidthLink {
         #[arg(long)]
         node_id: String,
     },
@@ -165,8 +167,8 @@ async fn main() -> Result<()> {
                 }
             }
         }
-        Command::EarnappLink { node_id } => {
-            let url = earnapp::registration_url(&node_id)?;
+        Command::EarnappBandwidthLink { node_id } => {
+            let url = earnapp::bandwidth_registration_url(&node_id)?;
             println!("{url}");
         }
         Command::Connect {

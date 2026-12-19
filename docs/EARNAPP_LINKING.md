@@ -40,27 +40,32 @@ at `/etc/earnapp/uuid`. This is useful forensic context, but it is not an
 EarnApp/Bright Data specification and does not prove that the route, identifier
 format, or registration semantics remain supported.
 
-## Local URL-construction experiment
+## Local URL-construction experiment (bandwidth only)
 
-The Rust CLI now exposes `edge-compute earnapp-link --node-id <ID>`. It
-accepts the supplied Android identifier shape used in the project test case
-(`sdk-android-` + 32 hexadecimal characters) and the community-observed Node
-shape (`sdk-node-` + 32 hexadecimal characters), then formats the candidate
-URL locally. Unit tests verify the exact output for both shapes and reject
-malformed identifiers, whitespace, and path injection.
+The Rust CLI exposes `edge-compute earnapp-bandwidth-link --node-id <ID>`
+(`earnapp-link` remains a legacy alias). It accepts the identifier shapes
+used by the existing Bandwidth devices in the project evidence:
+`sdk-android-` + 32 hexadecimal characters and `sdk-node-` + 32 hexadecimal
+characters. It only formats the candidate URL locally; it does not create an
+identity.
 
-This proves only the local string-construction hypothesis. The helper performs
-no DNS lookup, HTTP request, browser action, authentication, or device
-registration; it cannot establish that the current EarnApp server accepts the
-route or associates the ID with an account.
+The supplied dashboard screenshots show the Android SDK ID in the Bandwidth
+tab, while the separate CPU/GPU tab displays an empty Devices table ("No
+records"). Therefore these prefixes are documented here as **bandwidth**
+identifiers only. They must not be reused or relabelled as CPU/GPU identities.
 
-The current official interface remains the documented `earnapp register`
-command. Do not treat the community URL pattern as a supported way to create,
-claim, or impersonate a custom provider device. The URL is only a browser
-registration step; it does not establish that a Rust worker is authenticated,
-eligible for CPU/GPU tasks, accepted by the provider, or entitled to credits.
+Static inspection of the supplied Windows installer
+`earnapp-setup-1.764.57.exe` identifies a PE32 GUI installer using NSIS 3.12
+and product version 1.764.57. Its NSIS payload is compressed and the current
+inspection did not recover the installer script or worker payload. This is not
+evidence of a CPU/GPU registration route, device-ID format, or API contract.
 
-Reference: [TrakkDev/earnapp_docker (unofficial)](https://github.com/TrakkDev/earnapp_docker).
+This proves only local string construction for the candidate bandwidth URL.
+The helper performs no DNS lookup, HTTP request, browser action,
+authentication, or device registration; it cannot establish that EarnApp
+accepts the route or associates the ID with an account. No CPU/GPU URL
+generator is implemented because its format and registration semantics have
+not been established.
 
 ## Authorization gate
 
