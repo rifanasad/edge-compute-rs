@@ -545,7 +545,9 @@ async fn execute_task(worker_id: &str, task: TaskEnvelope) -> TaskOutcome {
                         } else {
                             "onnxruntime-cpu"
                         };
-                        match crate::onnx_runtime::infer(&model_id, payload.shape, payload.values).await {
+                        match crate::onnx_runtime::infer(&model_id, payload.shape, payload.values)
+                            .await
+                        {
                             Ok(Ok(output)) => TaskOutcome {
                                 worker_id: worker_id.to_owned(),
                                 task_id,

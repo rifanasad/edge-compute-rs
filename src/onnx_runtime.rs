@@ -27,11 +27,7 @@ static INFERENCE_WORKER: OnceCell<mpsc::Sender<InferenceJob>> = OnceCell::const_
 
 /// Execute inference on one dedicated OS thread. ONNX Runtime's Environment and
 /// Session stay on that thread; neither is sent across thread boundaries.
-pub async fn infer(
-    model_id: &str,
-    shape: Vec<usize>,
-    values: Vec<f32>,
-) -> Result<InferenceResult> {
+pub async fn infer(model_id: &str, shape: Vec<usize>, values: Vec<f32>) -> Result<InferenceResult> {
     model::validate_model_id(model_id)?;
     validate_tensor(&shape, &values)?;
 
@@ -39,9 +35,7 @@ pub async fn infer(
     // The worker repeats the check before loading a new session revision.
     model::model_info(model_id)?;
 
-    let sender = INFERENCE_WORKER
-        .get_or_try_init(start_worker)
-        .await?;
+    let sender = INFERENCE_WORKER.get_or_try_init(start_worker).await?;
 
     let (response, receiver) = oneshot::channel();
     sender
@@ -114,10 +108,7 @@ fn create_environment() -> Result<Environment> {
         .context("initialize ONNX Runtime environment")
 }
 
-fn inference_worker_loop(
-    environment: Environment,
-    mut receiver: mpsc::Receiver<InferenceJob>,
-) {
+fn inference_worker_loop(environment: Environment, mut receiver: mpsc::Receiver<InferenceJob>) {
     let mut sessions: HashMap<String, Session> = HashMap::new();
 
     while let Some(job) = receiver.blocking_recv() {
@@ -179,7 +170,10 @@ fn infer_on_owner_thread(
     }
 
     Ok(InferenceResult {
-        shape: output_shape.iter().map(|dimension| *dimension as usize).collect(),
+        shape: output_shape
+            .iter()
+            .map(|dimension| *dimension as usize)
+            .collect(),
         values: output_values.to_vec(),
     })
 }
