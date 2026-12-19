@@ -31,9 +31,12 @@ pub async fn infer(model_id: &str, shape: Vec<usize>, values: Vec<f32>) -> Resul
     model::validate_model_id(model_id)?;
     validate_tensor(&shape, &values)?;
 
-    // Verify the local model is present and hash it before queuing inference.
-    // The worker repeats the check before loading a new session revision.
-    model::model_info(model_id)?;
+    // Verify the model path before queueing. The owner thread hashes the model
+    // exactly once when it resolves the session revision.
+    let path = model::model_path(model_id)?;
+    if !path.is_file() {
+        bail!("model '{model_id}' is not installed in the local model cache");
+    }
 
     let sender = INFERENCE_WORKER.get_or_try_init(start_worker).await?;
 
@@ -141,10 +144,18 @@ fn infer_on_owner_thread(
     let session_key = format!("{}:{}", model_info.id, model_info.sha256);
 
     if !sessions.contains_key(&session_key) {
-        let session = Session::builder(environment)?
-            .with_intra_threads(system::cpu_worker_budget())?
+        // SessionBuilder errors carry the builder itself, which is not Send/Sync.
+        // Convert those errors to text on this owner thread before using anyhow.
+        let mut builder = Session::builder(environment)
+            .map_err(|error| anyhow::anyhow!("create ONNX session builder: {error}"))?;
+        builder = builder
+            .with_intra_threads(system::cpu_worker_budget())
+            .map_err(|error| anyhow::anyhow!("configure ONNX intra-op threads: {error}"))?;
+        let session = builder
             .commit_from_file(&model_path)
-            .with_context(|| format!("load ONNX model '{}'", model_path.display()))?;
+            .map_err(|error| {
+                anyhow::anyhow!("load ONNX model '{}': {error}", model_path.display())
+            })?;
 
         if sessions.len() >= MAX_CACHED_SESSIONS {
             if let Some(eviction_key) = sessions.keys().next().cloned() {
