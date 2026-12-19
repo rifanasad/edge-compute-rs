@@ -151,11 +151,9 @@ fn infer_on_owner_thread(
         builder = builder
             .with_intra_threads(system::cpu_worker_budget())
             .map_err(|error| anyhow::anyhow!("configure ONNX intra-op threads: {error}"))?;
-        let session = builder
-            .commit_from_file(&model_path)
-            .map_err(|error| {
-                anyhow::anyhow!("load ONNX model '{}': {error}", model_path.display())
-            })?;
+        let session = builder.commit_from_file(&model_path).map_err(|error| {
+            anyhow::anyhow!("load ONNX model '{}': {error}", model_path.display())
+        })?;
 
         if sessions.len() >= MAX_CACHED_SESSIONS {
             if let Some(eviction_key) = sessions.keys().next().cloned() {
