@@ -40,6 +40,38 @@ https://earnapp.com/r/sdk-win-<persisted-install-id>
 
 Alternatively, pass the complete existing ID directly with `--device-id sdk-win-<32-hex>`. Do not substitute a random UUID or an Android/Node bandwidth ID. This helper only proves deterministic URL construction from the selected file; it cannot prove that the desktop app's private provisioning step completed or that EarnApp has associated the device with an account. Open the printed link while signed into the intended EarnApp account and check the account/device page for the result.
 
+## Audit the real Windows installation state locally
+
+The desktop app stores its line-oriented settings at
+`%APPDATA%\\EarnApp\\earnapp.settings`. Relevant keys are
+`install_version`, `email`, `user_id`, `consent_choice`, and
+`cpu_gpu_paused`. The inspected app writes `install_version` only after
+`EnsureDeviceInstalled()` receives a response whose `ok` value is `1`;
+account values are saved after the `is_linked` poll returns `linked = true`.
+
+Copy the settings file from the **same Windows installation** as
+`lum_sdk_install_id`, then run:
+
+~~~sh
+./edge-compute earnapp-windows-inspect \
+  --install-id-file ./lum_sdk_install_id \
+  --settings-file ./earnapp.settings
+~~~
+
+The expected desktop version defaults to `1.764.57`; override it with
+`--expected-app-version` only when auditing a different verified installer.
+The output includes the account-link URL and redacted status metadata only.
+The command does not print or transmit email, user ID, or other settings.
+
+Interpretation:
+- `provisioning_confirmed_for_version`: persisted `install_version` matches the expected app version. In the inspected app, this value is written after the provisioning response is accepted.
+- `account_link_recorded`: both account fields are present locally; their values are not exposed.
+- `cpu_gpu_consent` and `cpu_gpu_paused`: locally persisted user settings.
+- `local_cpu_gpu_preconditions_met`: all of the above local checks pass. It does **not** know whether the account is earning-blocked, whether the native worker is online, or whether the compute service acknowledged `REGISTER`.
+
+This is an offline audit of local files, not a provisioning or registration request.
+Never upload or paste the unredacted `earnapp.settings` file; it contains account identifiers.
+
 ## Why earnapp-rs can make a server-accepted link, but does not make a Windows CPU/GPU link
 
 The sibling repository [`rifanasad/earnapp-rs`](https://github.com/rifanasad/earnapp-rs) implements a different, observed Linux **Node/bandwidth** registration flow. Its implementation:
