@@ -117,7 +117,7 @@ mod tests {
     #[test]
     fn builds_windows_link_from_official_persisted_install_id_file_value() {
         let url = super::windows_device_registration_url_from_install_id(
-            "0123456789abcdef0123456789abcdef:\\r\\n",
+            "0123456789abcdef0123456789abcdef:\r\n",
         )
         .expect("valid persisted install ID");
         assert_eq!(
