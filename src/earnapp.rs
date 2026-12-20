@@ -44,7 +44,9 @@ pub fn bandwidth_registration_url(node_id: &str) -> Result<Url> {
 /// into the documented `sdk-win-<guid>` shape; it does not provision it.
 pub fn windows_device_registration_url_from_install_id(raw: &str) -> Result<Url> {
     let install_id = raw.trim();
-    let install_id = install_id.strip_suffix(':').unwrap_or(install_id);
+    let install_id = install_id
+        .strip_suffix(':')
+        .ok_or_else(|| anyhow::anyhow!("official install ID file must end with a colon"))?;
     if install_id.len() != NODE_ID_HEX_LEN
         || !install_id.bytes().all(|byte| byte.is_ascii_hexdigit())
     {
@@ -318,6 +320,10 @@ mod tests {
     #[test]
     fn rejects_invalid_or_prefixed_install_id_file_values() {
         assert!(super::windows_device_registration_url_from_install_id("short:").is_err());
+        assert!(super::windows_device_registration_url_from_install_id(
+            "0123456789abcdef0123456789abcdef"
+        )
+        .is_err());
         assert!(super::windows_device_registration_url_from_install_id(
             "0123456789abcdef0123456789abcdef::"
         )
