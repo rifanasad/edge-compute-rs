@@ -232,10 +232,7 @@ async fn main() -> Result<()> {
                 )
             })?;
             let settings = std::fs::read_to_string(&settings_file).with_context(|| {
-                format!(
-                    "read official settings file {}",
-                    settings_file.display()
-                )
+                format!("read official settings file {}", settings_file.display())
             })?;
             let audit =
                 earnapp::audit_windows_install(&install_id, &settings, &expected_app_version)?;
