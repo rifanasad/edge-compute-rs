@@ -48,7 +48,7 @@ Optional CUDA Execution Provider binding:
 cargo build --locked --release --features onnx-cuda
 ~~~
 
-The default binary does not include WGPU or ONNX crates. The ONNX features use dynamic loading: the native ONNX Runtime library is installed separately and selected with an absolute path in EDGE_COMPUTE_ONNXRUNTIME_LIBRARY. The CUDA feature requires a matching ONNX Runtime build with CUDA EP plus compatible NVIDIA CUDA and cuDNN libraries. It does not bundle drivers, CUDA, cuDNN, or the ONNX Runtime shared library.
+The default binary does not include WGPU or ONNX crates. The ONNX features use dynamic loading against the ONNX Runtime 1.21 C API baseline: the native ONNX Runtime library (1.21 or compatible newer 1.x build) is installed separately and selected with an absolute path in EDGE_COMPUTE_ONNXRUNTIME_LIBRARY. The CUDA feature requires a matching ONNX Runtime build with CUDA EP plus compatible NVIDIA CUDA and cuDNN libraries. It does not bundle drivers, CUDA, cuDNN, or the ONNX Runtime shared library.
 
 WGPU and ONNX CUDA are separate backends: WGPU runs the project's portable compute kernels; ONNX CUDA runs supported ONNX model graphs through the native CUDA Execution Provider.
 
