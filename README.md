@@ -97,6 +97,23 @@ acceptance. It does not establish CPU/GPU support on
 Linux. See [docs/EARNAPP_LINKING.md](docs/EARNAPP_LINKING.md) and
 [docs/WINDOWS_CPU_GPU_RUNTIME.md](docs/WINDOWS_CPU_GPU_RUNTIME.md).
 
+## Audit an existing Windows installation locally
+
+Copy `lum_sdk_install_id` and `%APPDATA%\\EarnApp\\earnapp.settings` from
+the same official Windows installation, then run:
+
+~~~sh
+./target/release/edge-compute earnapp-windows-inspect \
+  --install-id-file ./lum_sdk_install_id \
+  --settings-file ./earnapp.settings
+~~~
+
+The command reports whether the saved app version matches, whether the account
+link is recorded, and whether consent is enabled and CPU/GPU is not locally
+paused. Email and user ID values are reduced to a boolean and never printed.
+This is offline local-state evidence only; it does not query EarnApp, detect
+earning blocks, or prove live compute-worker registration/task acceptance.
+
 ## Commands
 
 Inspect hardware, resource limits, whether WGPU was compiled in, and enumerated adapter types (`non_cpu_adapter` distinguishes CPU software renderers):
