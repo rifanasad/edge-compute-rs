@@ -64,6 +64,11 @@ The CpuGpuController requires user consent and no earning block, starts the comp
 
 The source also distinguishes the CPU/GPU consent/paused state from the bandwidth service state. However, it does not define a separate CPU/GPU browser-link route.
 
+The native worker's static runtime findings are documented separately in
+[WINDOWS_CPU_GPU_RUNTIME.md](WINDOWS_CPU_GPU_RUNTIME.md): Windows 1.764.57
+selects CUDA for NVIDIA GPUs and DirectML for compatible non-NVIDIA DirectX 12
+GPUs, with CPU fallback when GPU initialization fails.
+
 The /i/ route is different: the application constructs it from a referral code for inviting others. It is not the device account-link route.
 
 ## Linux versus Windows IDs

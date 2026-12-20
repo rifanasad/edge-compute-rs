@@ -4,9 +4,17 @@ This document defines the scope for a legitimate Linux/Rust implementation. It s
 
 ## Evidence boundary
 
-The Windows setup package in the working Library is earnapp-setup-1.764.57.exe. Its PE metadata identifies EarnApp 1.764.57 and the installer is NSIS. The compressed payload has not yet been extracted and analyzed, so this repository does not claim that any specific Windows child executable, private endpoint, protocol message, SDK version, GPU runtime bootstrapper, or model package has been verified.
+The Windows setup package `earnapp-setup-1.764.57.exe` has been checksum-verified and extracted offline without executing it. Its payload and the Windows desktop .NET assembly have been inspected. The findings are recorded in [WINDOWS_CPU_GPU_RUNTIME.md](WINDOWS_CPU_GPU_RUNTIME.md) and [EARNAPP_LINKING.md](EARNAPP_LINKING.md).
 
-The publicly documented product behavior below is not a substitute for the Windows binary audit. Product documentation can change and may not describe internal implementation details.
+Static analysis confirmed:
+
+- a Windows x86_64 `distributed_compute_sdk.exe`;
+- a separate Windows x86_64 `dcmp_genai.exe` helper;
+- an `sdk-win-` identity shared between the desktop account-link flow and the distributed-compute launch argument;
+- CUDA selection for NVIDIA and DirectML for compatible non-NVIDIA DirectX 12 GPUs;
+- a CPU fallback path when GPU initialization fails.
+
+The installer payload does not contain a Linux ELF version of the distributed-compute worker. This is a statement about this installer only, not proof that a separate Linux implementation does not exist elsewhere. No private provider protocol or provisioning API has been called or reimplemented.
 
 ## Publicly documented behavior
 
@@ -40,12 +48,14 @@ Official reference: [Installation instructions and hardware/software requirement
 | Resource-aware scheduling | Partial: CPU load and available-memory admission gate |
 | CPU compute | Partial: bounded multi-threaded F32 matrix kernel |
 | GPU compute | Partial: optional WGPU compute kernel; compile and hardware-runtime validation still required |
-| Account/device linking to EarnApp | Not implemented; no public authorized EarnApp API identified |
+| Account/device linking to EarnApp | Offline formatters for existing bandwidth and Windows IDs; no account provisioning or authorized EarnApp API |
 | Bandwidth-sharing tunnel/relay | Not implemented |
-| CPU inference / small GenAI | Partial: optional ONNX Runtime CPU binding; real model/runtime hardware test pending |
-| GPU inference | Partial: optional ONNX CUDA EP binding; requires compatible native ORT/CUDA/cuDNN at runtime |
+| CPU inference / small GenAI | Partial: optional ONNX Runtime CPU binding; actual model/runtime test pending |
+| GPU inference | Partial: optional ONNX CUDA EP binding; requires compatible Linux ONNX Runtime/CUDA/cuDNN at runtime |
+| WGPU kernels | Optional Vulkan/GLES kernels; not equivalent to DirectML or ONNX GPU inference |
+| DirectML | Windows-only path identified in static audit; not implemented on Linux |
 | GPU training | Not implemented |
-| Advanced GenAI / multimodal models | Not implemented |
+| Advanced GenAI / multimodal models | Not implemented; GenAI helper/runtime/model assets not ported |
 | Model download, integrity checks and cache eviction | Partial: local SHA-256 verified import; no remote downloader or automatic LRU deletion |
 | Task leases, cancellation and workload-specific protocol | Not implemented |
 | CPU/GPU sharing consent and opt-out | Not implemented |
@@ -77,4 +87,4 @@ A feature is not considered ported merely because the CLI has a corresponding fl
 - runtime verification on the target architecture and, for GPU, an actual supported GPU/driver;
 - documented operational behavior and cleanup.
 
-Until the Windows payload and an authorized provider interface are available, this repository is an independent compute-worker foundation, not a drop-in EarnApp replacement.
+The Windows payload is now statically inspected; an authorized provider interface is still unavailable. This repository remains an independent compute-worker foundation, not a drop-in EarnApp replacement.

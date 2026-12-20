@@ -78,7 +78,8 @@ that same ID to its distributed-compute SDK, but the official app provisions
 the installation before opening its account-link URL. The Rust formatter does
 not create or provision the ID, contact EarnApp, authenticate, register a
 device, or prove server acceptance. It does not establish CPU/GPU support on
-Linux. See [docs/EARNAPP_LINKING.md](docs/EARNAPP_LINKING.md).
+Linux. See [docs/EARNAPP_LINKING.md](docs/EARNAPP_LINKING.md) and
+[docs/WINDOWS_CPU_GPU_RUNTIME.md](docs/WINDOWS_CPU_GPU_RUNTIME.md).
 
 ## Commands
 
@@ -166,23 +167,20 @@ cargo test --locked --all-targets
 
 ## Windows installer static audit
 
-A dedicated GitHub Actions workflow can extract the exact EarnApp Windows
-installer **without executing it**. Open Actions → EarnApp Windows Installer
-Static Audit → Run workflow and provide a public HTTPS direct-download URL for
-the installer. The workflow rejects URLs with credentials or query strings and
-checks the downloaded file against the SHA-256 below before extraction:
+The Windows 1.764.57 installer was checksum-verified and extracted
+offline without executing it. The installer SHA-256 is:
 
 ```text
 f2b73c252041d93452eaa08498ae3ff1f2c0b1c4e2d937caf560ef948808ba7c
 ```
 
-The installer file was recovered from the conversation Library, checksum
-verified, and extracted offline without executing it. The payload includes
-the native distributed-compute SDK and GenAI helper. GitHub Actions built the
-NSIS extractor and a self-contained ILSpy decompiler; only tooling and audit
-metadata are stored as artifacts, not vendor executables. Static analysis
-established the Windows account-link and CPU/GPU SDK identity relationship
-described in docs/EARNAPP_LINKING.md.
+GitHub Actions builds and publishes the NSIS-capable extractor and a
+self-contained .NET decompiler for repeatable static inspection. The vendor
+installer and extracted executables are not published as repository artifacts.
+Static analysis identified the Windows distributed-compute worker, the GenAI
+helper, CUDA/DirectML selection, CPU fallback, and the shared Windows app ID
+used by the account-link flow and compute SDK. Details and exact file hashes
+are in [docs/WINDOWS_CPU_GPU_RUNTIME.md](docs/WINDOWS_CPU_GPU_RUNTIME.md).
 
 ## Current limitations
 
