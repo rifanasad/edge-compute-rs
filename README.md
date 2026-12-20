@@ -74,13 +74,19 @@ for an existing Windows app ID used by the CPU/GPU-capable desktop client:
 ~~~sh
 ./target/release/edge-compute earnapp-windows-device-link \
   --device-id sdk-win-0123456789abcdef0123456789abcdef
+
+# Or read the real install ID from the official Windows app's lum_sdk_install_id file:
+./target/release/edge-compute earnapp-windows-device-link \
+  --install-id-file ./lum_sdk_install_id
 ~~~
 
-This command accepts only an existing `sdk-win-` ID. Windows 1.764.57 passes
-that same ID to its distributed-compute SDK, but the official app provisions
-the installation before opening its account-link URL. The Rust formatter does
-not create or provision the ID, contact EarnApp, authenticate, register a
-device, or prove server acceptance. It does not establish CPU/GPU support on
+This command accepts either an existing `sdk-win-` ID or the raw persisted
+`lum_sdk_install_id` file from an official Windows installation. Windows
+1.764.57 passes that same ID to its distributed-compute SDK, but the official
+app provisions the installation before opening its account-link URL. The Rust
+formatter validates and constructs the URL; it does not create or provision
+the ID, contact EarnApp, authenticate, register a device, or prove server
+acceptance. It does not establish CPU/GPU support on
 Linux. See [docs/EARNAPP_LINKING.md](docs/EARNAPP_LINKING.md) and
 [docs/WINDOWS_CPU_GPU_RUNTIME.md](docs/WINDOWS_CPU_GPU_RUNTIME.md).
 
