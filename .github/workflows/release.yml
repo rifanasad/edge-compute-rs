@@ -63,8 +63,8 @@ jobs:
       - name: Verify glibc compatibility baseline
         run: |
           BINARY="target/${{ matrix.target }}/release/edge-compute"
-          MAX_GLIBC="$(readelf --version-info "$BINARY" | grep -oE 'GLIBC_[0-9]+\\.[0-9]+' | sed 's/GLIBC_//' | sort -Vu | tail -n1)"
-          if [ -n "$MAX_GLIBC" ] && [ "$(printf '2.35\\n%s\\n' "$MAX_GLIBC" | sort -V | tail -n1)" != "2.35" ]; then
+          MAX_GLIBC="$(readelf --version-info "$BINARY" | grep -oE 'GLIBC_[0-9]+\.[0-9]+' | sed 's/GLIBC_//' | sort -Vu | tail -n1)"
+          if [ -n "$MAX_GLIBC" ] && [ "$(printf '2.35\n%s\n' "$MAX_GLIBC" | sort -V | tail -n1)" != "2.35" ]; then
             echo "Binary requires GLIBC_$MAX_GLIBC; release baseline is GLIBC_2.35."
             exit 1
           fi
