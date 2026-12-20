@@ -69,7 +69,7 @@ fn windows_inspect_reads_local_install_files_and_redacts_account_values() {
     let settings_file = directory.join("earnapp.settings");
     std::fs::write(
         &install_id_file,
-        "0123456789abcdef0123456789abcdef:\\n",
+        "0123456789abcdef0123456789abcdef:\n",
     )
     .expect("write install ID fixture");
     std::fs::write(
@@ -103,9 +103,9 @@ fn windows_inspect_reads_local_install_files_and_redacts_account_values() {
         String::from_utf8_lossy(&output.stderr)
     );
     let stdout = String::from_utf8(output.stdout).expect("UTF-8 stdout");
-    assert!(stdout.contains("\\"provisioning_confirmed_for_version\\": true"));
-    assert!(stdout.contains("\\"account_link_recorded\\": true"));
-    assert!(stdout.contains("\\"local_cpu_gpu_preconditions_met\\": true"));
+    assert!(stdout.contains("\"provisioning_confirmed_for_version\": true"));
+    assert!(stdout.contains("\"account_link_recorded\": true"));
+    assert!(stdout.contains("\"local_cpu_gpu_preconditions_met\": true"));
     assert!(stdout.contains(
         "https://earnapp.com/r/sdk-win-0123456789abcdef0123456789abcdef"
     ));
