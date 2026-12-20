@@ -306,12 +306,8 @@ mod tests {
             "cpu_gpu_consent_choice=True\n",
             "cpu_gpu_active=False\n"
         );
-        let audit = audit_windows_install(
-            &format!("{WINDOWS_INSTALL_ID}:"),
-            settings,
-            "1.764.57",
-        )
-        .expect("valid files");
+        let audit = audit_windows_install(&format!("{WINDOWS_INSTALL_ID}:"), settings, "1.764.57")
+            .expect("valid files");
 
         assert!(audit.cpu_gpu_paused);
         assert!(!audit.local_cpu_gpu_preconditions_met);
