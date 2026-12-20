@@ -23,7 +23,7 @@ Content-Type: application/json
 
 Request fields:
 
-- device: device_id, OS, architecture, logical_cpu_count, available_memory_mb, total_memory_mb, load_average_1m, GPU inventory.
+- device: device_id, OS, architecture, logical_cpu_count, available_memory_mb, total_memory_mb, load_average_1m, GPU inventory, and wgpu_backend_compiled.
 - agent_version: worker version.
 - supported_tasks: matmul_f32, and optionally onnx_infer_f32 when the worker is built with the ONNX Runtime feature.
 
@@ -132,3 +132,7 @@ Logs deliberately exclude bearer tokens, cookies, full task payloads, input tens
 - Bearer tokens are read from the process environment, never command-line arguments.
 - HTTPS is mandatory except for loopback development.
 - The controller is responsible for access control, task authorization, deduplication and result validation.
+
+## CPU/GPU capability interpretation
+
+`device.wgpu_backend_compiled` reports whether this binary was built with the optional `gpu-wgpu` feature. It does not, by itself, mean a usable GPU exists. Each enumerated adapter reports `device_type` and `non_cpu_adapter`. CPU-type adapters such as Mesa llvmpipe/lavapipe are inventory entries only and are excluded from GPU task execution. The worker prefers discrete, then integrated, then virtual/other non-CPU adapters. If no non-CPU adapter is available, an explicit `backend: "gpu"` task is rejected; `backend: "auto"` falls back to the bounded CPU implementation and reports `backend: "cpu"`.
