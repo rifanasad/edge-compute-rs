@@ -44,9 +44,18 @@ enum Command {
     /// Build a candidate account-link URL from an existing Windows ID or its official install-ID file.
     #[command(name = "earnapp-windows-device-link")]
     EarnappWindowsDeviceLink {
-        #[arg(long, conflicts_with = "install_id_file", required_unless_present = "install_id_file")]
+        #[arg(
+            long,
+            conflicts_with = "install_id_file",
+            required_unless_present = "install_id_file"
+        )]
         device_id: Option<String>,
-        #[arg(long, value_name = "FILE", conflicts_with = "device_id", required_unless_present = "device_id")]
+        #[arg(
+            long,
+            value_name = "FILE",
+            conflicts_with = "device_id",
+            required_unless_present = "device_id"
+        )]
         install_id_file: Option<PathBuf>,
     },
     /// Connect to a compatible, self-hosted Edge Compute Protocol v1 controller.
@@ -184,12 +193,11 @@ async fn main() -> Result<()> {
             install_id_file,
         } => {
             let url = match (device_id, install_id_file) {
-                (Some(device_id), None) => {
-                    earnapp::windows_device_registration_url(&device_id)?
-                }
+                (Some(device_id), None) => earnapp::windows_device_registration_url(&device_id)?,
                 (None, Some(path)) => {
-                    let raw = std::fs::read_to_string(&path)
-                        .with_context(|| format!("read official install ID file {}", path.display()))?;
+                    let raw = std::fs::read_to_string(&path).with_context(|| {
+                        format!("read official install ID file {}", path.display())
+                    })?;
                     earnapp::windows_device_registration_url_from_install_id(&raw)?
                 }
                 _ => bail!("provide exactly one of --device-id or --install-id-file"),
