@@ -17,7 +17,9 @@ fn bandwidth_link_prints_candidate_url_and_explains_its_scope() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert_eq!(
-        String::from_utf8(output.stdout).expect("UTF-8 stdout").trim(),
+        String::from_utf8(output.stdout)
+            .expect("UTF-8 stdout")
+            .trim(),
         "https://earnapp.com/r/sdk-android-d804509c27e2491bb425a9e24fa6b36c"
     );
 
