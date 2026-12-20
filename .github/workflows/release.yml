@@ -17,7 +17,8 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    # Build on the oldest supported glibc baseline; ubuntu-latest may emit GLIBC_2.43 binaries.
+    runs-on: ubuntu-22.04
     strategy:
       fail-fast: false
       matrix:
@@ -51,7 +52,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Install AArch64 linker
         if: matrix.target == 'aarch64-unknown-linux-gnu'
-        run: sudo apt-get update && sudo apt-get install -y gcc-aarch64-linux-gnu
+        run: sudo apt-get update && sudo apt-get install -y gcc-aarch64-linux-gnu qemu-user
       - name: Configure AArch64 cross compiler
         if: matrix.target == 'aarch64-unknown-linux-gnu'
         run: |
@@ -59,6 +60,21 @@ jobs:
           echo 'CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc' >> "$GITHUB_ENV"
       - name: Build binary
         run: cargo build --locked --release --target "${{ matrix.target }}" ${{ matrix.features }}
+      - name: Verify glibc compatibility baseline
+        run: |
+          BINARY="target/${{ matrix.target }}/release/edge-compute"
+          MAX_GLIBC="$(readelf --version-info "$BINARY" | grep -oE 'GLIBC_[0-9]+\.[0-9]+' | sed 's/GLIBC_//' | sort -Vu | tail -n1)"
+          if [ -n "$MAX_GLIBC" ] && [ "$(printf '2.35\n%s\n' "$MAX_GLIBC" | sort -V | tail -n1)" != "2.35" ]; then
+            echo "Binary requires GLIBC_$MAX_GLIBC; release baseline is GLIBC_2.35."
+            exit 1
+          fi
+          echo "Maximum required glibc symbol version: ${MAX_GLIBC:-none}"
+      - name: Smoke test AArch64 binary under QEMU
+        if: matrix.target == 'aarch64-unknown-linux-gnu' && matrix.variant == 'cpu'
+        run: |
+          BINARY="target/${{ matrix.target }}/release/edge-compute"
+          qemu-aarch64 -L /usr/aarch64-linux-gnu "$BINARY" status
+          qemu-aarch64 -L /usr/aarch64-linux-gnu "$BINARY" compute --size 32 --backend cpu
       - name: Package and checksum
         run: |
           mkdir -p dist
