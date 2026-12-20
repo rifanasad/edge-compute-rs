@@ -60,7 +60,7 @@ WGPU and ONNX CUDA are separate backends: WGPU runs the project's portable compu
 Build a browser URL from an existing device ID:
 
 ~~~sh
-./target/release/edge-compute earnapp-bandwidth-link \\
+./target/release/edge-compute earnapp-bandwidth-link \
   --node-id sdk-android-d804509c27e2491bb425a9e24fa6b36c
 ~~~
 
@@ -68,8 +68,15 @@ The command is deliberately offline and applies only to an existing **bandwidth*
 `https://earnapp.com/r/{node_id}`. The legacy `earnapp-link` command remains
 an alias.
 
-The Windows installer audit also established a separate account-link format
-for an existing Windows app ID used by the CPU/GPU-capable desktop client:
+The sibling repository [`rifanasad/earnapp-rs`](https://github.com/rifanasad/earnapp-rs)
+implements a server-confirmed `sdk-node-` registration flow for the Linux
+Node/bandwidth peer. That is a separate product path; its successful
+`/install_device` registration does not provision a Windows `sdk-win-`
+installation or enroll CPU/GPU compute. See the comparison and source references
+in [docs/EARNAPP_LINKING.md](docs/EARNAPP_LINKING.md).
+
+The Windows installer audit established a separate account-link format for
+an existing Windows app ID used by the CPU/GPU-capable desktop client:
 
 ~~~sh
 ./target/release/edge-compute earnapp-windows-device-link \
@@ -168,7 +175,7 @@ See docs/PROVIDER_API.md for the independent Edge Compute Protocol v1.
 
 EarnApp account linking and the authorization requirements for a future provider adapter are documented in [docs/EARNAPP_LINKING.md](docs/EARNAPP_LINKING.md).
 
-~~~sh
+~~~
 cargo fmt --all -- --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked --all-targets
