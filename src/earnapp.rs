@@ -118,8 +118,8 @@ pub fn audit_windows_install(
     let provisioning_confirmed_for_version =
         installed_version.as_deref() == Some(expected_app_version);
 
-    let account_link_recorded = is_non_empty_setting(&settings, "email")
-        && is_non_empty_setting(&settings, "user_id");
+    let account_link_recorded =
+        is_non_empty_setting(&settings, "email") && is_non_empty_setting(&settings, "user_id");
 
     let cpu_gpu_consent = settings
         .get("consent_choice")
@@ -155,7 +155,11 @@ pub fn audit_windows_install(
 
 fn parse_windows_settings(contents: &str) -> std::collections::HashMap<String, String> {
     let mut settings = std::collections::HashMap::new();
-    for line in contents.lines().map(str::trim).filter(|line| !line.is_empty()) {
+    for line in contents
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+    {
         if let Some((key, value)) = line.split_once('=') {
             let key = key.trim();
             if !key.is_empty() {
@@ -186,7 +190,9 @@ fn setting_is_true(settings: &std::collections::HashMap<String, String>, key: &s
 
 #[cfg(test)]
 mod tests {
-    use super::{audit_windows_install, bandwidth_registration_url, windows_device_registration_url};
+    use super::{
+        audit_windows_install, bandwidth_registration_url, windows_device_registration_url,
+    };
 
     const ANDROID_ID: &str = "sdk-android-d804509c27e2491bb425a9e24fa6b36c";
     const WINDOWS_INSTALL_ID: &str = "0123456789abcdef0123456789abcdef";
@@ -241,12 +247,8 @@ mod tests {
             "consent_choice=True\n",
             "cpu_gpu_paused=False\n"
         );
-        let audit = audit_windows_install(
-            &format!("{WINDOWS_INSTALL_ID}:"),
-            settings,
-            "1.764.57",
-        )
-        .expect("valid official install data");
+        let audit = audit_windows_install(&format!("{WINDOWS_INSTALL_ID}:"), settings, "1.764.57")
+            .expect("valid official install data");
 
         assert!(audit.provisioning_confirmed_for_version);
         assert!(audit.account_link_recorded);
@@ -272,12 +274,8 @@ mod tests {
             "consent_choice=True\n",
             "cpu_gpu_paused=False\n"
         );
-        let audit = audit_windows_install(
-            &format!("{WINDOWS_INSTALL_ID}:"),
-            settings,
-            "1.764.57",
-        )
-        .expect("valid files");
+        let audit = audit_windows_install(&format!("{WINDOWS_INSTALL_ID}:"), settings, "1.764.57")
+            .expect("valid files");
 
         assert!(!audit.provisioning_confirmed_for_version);
         assert!(!audit.local_cpu_gpu_preconditions_met);
@@ -337,15 +335,22 @@ mod tests {
     #[test]
     fn rejects_bandwidth_ids_for_windows_compute_link() {
         assert!(windows_device_registration_url(ANDROID_ID).is_err());
-        assert!(windows_device_registration_url("sdk-node-0123456789abcdef0123456789abcdef").is_err());
+        assert!(
+            windows_device_registration_url("sdk-node-0123456789abcdef0123456789abcdef").is_err()
+        );
     }
 
     #[test]
     fn rejects_invalid_windows_id_shapes() {
         assert!(windows_device_registration_url("sdk-win-0123456789abcdef").is_err());
         assert!(windows_device_registration_url("sdk-win-0123456789abcdef0123456789abcg").is_err());
-        assert!(windows_device_registration_url("sdk-win-0123456789abcdef0123456789abcdef/extra").is_err());
-        assert!(windows_device_registration_url(" sdk-win-0123456789abcdef0123456789abcdef").is_err());
+        assert!(
+            windows_device_registration_url("sdk-win-0123456789abcdef0123456789abcdef/extra")
+                .is_err()
+        );
+        assert!(
+            windows_device_registration_url(" sdk-win-0123456789abcdef0123456789abcdef").is_err()
+        );
     }
 
     #[test]
@@ -362,6 +367,9 @@ mod tests {
     #[test]
     fn rejects_whitespace_and_path_injection() {
         assert!(bandwidth_registration_url(&format!(" {ANDROID_ID}")).is_err());
-        assert!(bandwidth_registration_url("sdk-android-0123456789abcdef0123456789abcdef/extra").is_err());
+        assert!(
+            bandwidth_registration_url("sdk-android-0123456789abcdef0123456789abcdef/extra")
+                .is_err()
+        );
     }
 }
