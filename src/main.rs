@@ -58,6 +58,16 @@ enum Command {
         )]
         install_id_file: Option<PathBuf>,
     },
+    /// Inspect an existing official Windows install ID and local desktop settings without network access.
+    #[command(name = "earnapp-windows-inspect")]
+    EarnappWindowsInspect {
+        #[arg(long, value_name = "FILE")]
+        install_id_file: PathBuf,
+        #[arg(long, value_name = "FILE")]
+        settings_file: PathBuf,
+        #[arg(long, default_value = "1.764.57")]
+        expected_app_version: String,
+    },
     /// Connect to a compatible, self-hosted Edge Compute Protocol v1 controller.
     Connect {
         #[arg(long)]
@@ -209,6 +219,28 @@ async fn main() -> Result<()> {
                 "Note: candidate account-link URL only; the official app's provisioning and account flow are separate. This does not enroll a third-party Linux CPU/GPU worker."
             );
             println!("{url}");
+        }
+        Command::EarnappWindowsInspect {
+            install_id_file,
+            settings_file,
+            expected_app_version,
+        } => {
+            let install_id = std::fs::read_to_string(&install_id_file).with_context(|| {
+                format!(
+                    "read official install ID file {}",
+                    install_id_file.display()
+                )
+            })?;
+            let settings = std::fs::read_to_string(&settings_file).with_context(|| {
+                format!("read official settings file {}", settings_file.display())
+            })?;
+            let audit =
+                earnapp::audit_windows_install(&install_id, &settings, &expected_app_version)?;
+            eprintln!(
+                "Local-only audit: account values are redacted; no request is sent to EarnApp.\n\
+                 provisioning_confirmed_for_version is inferred from the desktop app's persisted install_version."
+            );
+            println!("{}", serde_json::to_string_pretty(&audit)?);
         }
         Command::Connect {
             controller,

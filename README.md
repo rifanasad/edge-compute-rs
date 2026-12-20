@@ -60,7 +60,7 @@ WGPU and ONNX CUDA are separate backends: WGPU runs the project's portable compu
 Build a browser URL from an existing device ID:
 
 ~~~sh
-./target/release/edge-compute earnapp-bandwidth-link \\
+./target/release/edge-compute earnapp-bandwidth-link \
   --node-id sdk-android-d804509c27e2491bb425a9e24fa6b36c
 ~~~
 
@@ -68,8 +68,15 @@ The command is deliberately offline and applies only to an existing **bandwidth*
 `https://earnapp.com/r/{node_id}`. The legacy `earnapp-link` command remains
 an alias.
 
-The Windows installer audit also established a separate account-link format
-for an existing Windows app ID used by the CPU/GPU-capable desktop client:
+The sibling repository [`rifanasad/earnapp-rs`](https://github.com/rifanasad/earnapp-rs)
+implements a server-confirmed `sdk-node-` registration flow for the Linux
+Node/bandwidth peer. That is a separate product path; its successful
+`/install_device` registration does not provision a Windows `sdk-win-`
+installation or enroll CPU/GPU compute. See the comparison and source references
+in [docs/EARNAPP_LINKING.md](docs/EARNAPP_LINKING.md).
+
+The Windows installer audit established a separate account-link format for
+an existing Windows app ID used by the CPU/GPU-capable desktop client:
 
 ~~~sh
 ./target/release/edge-compute earnapp-windows-device-link \
@@ -81,7 +88,9 @@ for an existing Windows app ID used by the CPU/GPU-capable desktop client:
 ~~~
 
 This command accepts either an existing `sdk-win-` ID or the raw persisted
-`lum_sdk_install_id` file from an official Windows installation. Windows
+`lum_sdk_install_id` file from an official Windows installation. For the
+file-based mode, the official trailing colon is required; the desktop app
+treats a missing colon as a corrupt install-ID file. Windows
 1.764.57 passes that same ID to its distributed-compute SDK, but the official
 app provisions the installation before opening its account-link URL. The Rust
 formatter validates and constructs the URL; it does not create or provision
@@ -89,6 +98,32 @@ the ID, contact EarnApp, authenticate, register a device, or prove server
 acceptance. It does not establish CPU/GPU support on
 Linux. See [docs/EARNAPP_LINKING.md](docs/EARNAPP_LINKING.md) and
 [docs/WINDOWS_CPU_GPU_RUNTIME.md](docs/WINDOWS_CPU_GPU_RUNTIME.md).
+
+## Audit an existing Windows installation locally
+
+Copy `lum_sdk_install_id` and `%APPDATA%\\EarnApp\\earnapp.settings` from
+the same official Windows installation, then run:
+
+~~~sh
+./target/release/edge-compute earnapp-windows-inspect \
+  --install-id-file ./lum_sdk_install_id \
+  --settings-file ./earnapp.settings
+~~~
+
+A read-only PowerShell helper can inspect the currently running
+official installation directly, resolve its SHA-1-specific BrightData data
+directory, and print the same redacted status without copying the settings
+file:
+
+~~~powershell
+powershell -NoProfile -File .\\scripts\\inspect-earnapp-windows-install.ps1
+~~~
+
+The command reports whether the saved app version matches, whether the account
+link is recorded, and whether consent is enabled and CPU/GPU is not locally
+paused. Email and user ID values are reduced to a boolean and never printed.
+This is offline local-state evidence only; it does not query EarnApp, detect
+earning blocks, or prove live compute-worker registration/task acceptance.
 
 ## Commands
 
@@ -168,7 +203,7 @@ See docs/PROVIDER_API.md for the independent Edge Compute Protocol v1.
 
 EarnApp account linking and the authorization requirements for a future provider adapter are documented in [docs/EARNAPP_LINKING.md](docs/EARNAPP_LINKING.md).
 
-~~~sh
+~~~
 cargo fmt --all -- --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked --all-targets
@@ -189,7 +224,10 @@ installer and extracted executables are not published as repository artifacts.
 Static analysis identified the Windows distributed-compute worker, the GenAI
 helper, CUDA/DirectML selection, CPU fallback, and the shared Windows app ID
 used by the account-link flow and compute SDK. Details and exact file hashes
-are in [docs/WINDOWS_CPU_GPU_RUNTIME.md](docs/WINDOWS_CPU_GPU_RUNTIME.md).
+are in [docs/WINDOWS_CPU_GPU_RUNTIME.md](docs/WINDOWS_CPU_GPU_RUNTIME.md). The
+installation-provisioning, account-link, consent, and native compute-worker
+startup sequence is documented in the [offline executable reverse-engineering
+audit](docs/WINDOWS_EXECUTABLE_REVERSE_ENGINEERING.md).
 
 ## Current limitations
 

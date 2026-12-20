@@ -36,6 +36,26 @@ jobs:
       - name: Check optional ONNX CUDA runtime adapter
         run: cargo check --locked --features onnx-cuda
 
+  windows-script-parse:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse read-only EarnApp Windows inspector
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          $scriptPath = (Resolve-Path "scripts/inspect-earnapp-windows-install.ps1").Path
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            $scriptPath,
+            [ref]$tokens,
+            [ref]$errors
+          ) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_.ToString() }
+            exit 1
+          }
+
   aarch64:
     runs-on: ubuntu-latest
     steps:

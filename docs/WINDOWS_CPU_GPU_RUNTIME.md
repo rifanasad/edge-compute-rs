@@ -33,7 +33,7 @@ The suffix is a random GUID without hyphens, persisted by the Windows applicatio
 
 The Windows desktop app's onboarding URL uses the `/r/` route with that existing ID. This is the app/device account-link flow for the Windows installation that hosts CPU/GPU sharing; it is not a separate CPU/GPU-only route. The desktop app provisions its installation before the account-link step. Creating a random string with the same prefix does not perform that provisioning.
 
-See [EARNAPP_LINKING.md](EARNAPP_LINKING.md) for the identity and account-link findings.
+See [EARNAPP_LINKING.md](EARNAPP_LINKING.md) for the identity and account-link findings. For the full offline extraction, provisioning sequence, response validation, account-link polling, consent checks, native worker launch, PE imports, and protocol vocabulary, see [WINDOWS_EXECUTABLE_REVERSE_ENGINEERING.md](WINDOWS_EXECUTABLE_REVERSE_ENGINEERING.md).
 
 ## Distributed-compute executable
 

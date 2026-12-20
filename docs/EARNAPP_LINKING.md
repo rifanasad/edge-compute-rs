@@ -32,13 +32,76 @@ If more than one file is found, use the file belonging to the active EarnApp ins
 ./edge-compute earnapp-windows-device-link --install-id-file ./lum_sdk_install_id
 ~~~
 
-The command reads the persisted 32-hex GUID (including the official app's optional trailing colon), validates it, adds the observed `sdk-win-` prefix, and prints:
+The command reads the persisted 32-hex GUID followed by the required colon, validates it, adds the observed `sdk-win-` prefix, and prints. The official app treats a missing colon as a corrupt ID file and creates a new GUID, so the Rust helper rejects that state:
 
 ~~~text
 https://earnapp.com/r/sdk-win-<persisted-install-id>
 ~~~
 
 Alternatively, pass the complete existing ID directly with `--device-id sdk-win-<32-hex>`. Do not substitute a random UUID or an Android/Node bandwidth ID. This helper only proves deterministic URL construction from the selected file; it cannot prove that the desktop app's private provisioning step completed or that EarnApp has associated the device with an account. Open the printed link while signed into the intended EarnApp account and check the account/device page for the result.
+
+## Audit the real Windows installation state locally
+
+The desktop app stores its line-oriented settings at
+`%APPDATA%\\EarnApp\\earnapp.settings`. Relevant keys are
+`install_version`, `email`, `user_id`, `consent_choice`, and
+`cpu_gpu_paused`. The inspected app writes `install_version` only after
+`EnsureDeviceInstalled()` receives a response whose `ok` value is `1`;
+account values are saved after the `is_linked` poll returns `linked = true`.
+
+Copy the settings file from the **same Windows installation** as
+`lum_sdk_install_id`, then run:
+
+~~~sh
+./edge-compute earnapp-windows-inspect \
+  --install-id-file ./lum_sdk_install_id \
+  --settings-file ./earnapp.settings
+~~~
+
+The expected desktop version defaults to `1.764.57`; override it with
+`--expected-app-version` only when auditing a different verified installer.
+For Windows, the repository also includes a read-only helper that resolves
+the correct `BrightData\\<sha1-install-path>` directory from the currently
+running `earnapp.exe`, then inspects its ID/settings without copying the
+settings file elsewhere:
+
+~~~powershell
+powershell -NoProfile -File .\\scripts\\inspect-earnapp-windows-install.ps1
+~~~
+
+The helper requires exactly one running `earnapp.exe` process and refuses
+ambiguous or malformed install-ID files. It derives the data-directory hash
+using the same UTF-8 SHA-1 path calculation found in `SdkInstallId.SdkDataDir`.
+The output includes the account-link URL and redacted status metadata only.
+The command does not print or transmit email, user ID, or other settings.
+
+Interpretation:
+- `provisioning_confirmed_for_version`: persisted `install_version` matches the expected app version. In the inspected app, this value is written after the provisioning response is accepted.
+- `account_link_recorded`: both account fields are present locally; their values are not exposed.
+- `cpu_gpu_consent` and `cpu_gpu_paused`: locally persisted user settings.
+- `local_cpu_gpu_preconditions_met`: all of the above local checks pass. It does **not** know whether the account is earning-blocked, whether the native worker is online, or whether the compute service acknowledged `REGISTER`.
+
+This is an offline audit of local files, not a provisioning or registration request.
+Never upload or paste the unredacted `earnapp.settings` file; it contains account identifiers.
+
+## Why earnapp-rs can make a server-accepted link, but does not make a Windows CPU/GPU link
+
+The sibling repository [`rifanasad/earnapp-rs`](https://github.com/rifanasad/earnapp-rs) implements a different, observed Linux **Node/bandwidth** registration flow. Its implementation:
+
+1. creates a cryptographically random `sdk-node-<32-hex>` identity;
+2. sends the Node registration payload to the observed `POST /install_device` endpoint using the Node SDK version/app ID and Linux platform metadata;
+3. accepts registration only after HTTP 200 **and** a JSON body that confirms `ok` or `preinstall`;
+4. persists the accepted `sdk-node` identity and its `https://earnapp.com/r/sdk-node-...` association URL.
+
+Relevant implementation references in that repository:
+- [ID generation and validation](https://github.com/rifanasad/earnapp-rs/blob/main/src/data.rs#L325-L342)
+- [Node registration request and response validation](https://github.com/rifanasad/earnapp-rs/blob/main/src/client.rs#L93-L220)
+- [Node registration command](https://github.com/rifanasad/earnapp-rs/blob/main/src/commands.rs#L39-L84)
+- [Node wire contract](https://github.com/rifanasad/earnapp-rs/blob/main/docs/PROTOKOL.md#3-registrasi-node)
+
+This is meaningful evidence that a server-confirmed **Node/bandwidth** link can be created. It is not evidence that the same payload provisions a Windows desktop installation. The observed Node flow sends a Node app ID and Linux/ARM metadata; it does not create the Windows app's `sdk-win` identity, install record, Windows hardware identity, consent state, or distributed-compute worker enrollment.
+
+The sibling project also explicitly records that compute/earning workload is not implemented. Do not copy its `sdk-node` registration into this project's Windows path, relabel an `sdk-node` as `sdk-win`, or interpret a successful Node link as CPU/GPU enrollment.
 
 ## Evidence recovered from Windows 1.764.57
 
