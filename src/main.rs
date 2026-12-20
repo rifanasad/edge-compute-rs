@@ -225,17 +225,20 @@ async fn main() -> Result<()> {
             settings_file,
             expected_app_version,
         } => {
-            let install_id = std::fs::read_to_string(&install_id_file)
-                .with_context(|| format!("read official install ID file {}", install_id_file.display()))?;
-            let settings = std::fs::read_to_string(&settings_file)
-                .with_context(|| format!("read official settings file {}", settings_file.display()))?;
+            let install_id = std::fs::read_to_string(&install_id_file).with_context(|| {
+                format!("read official install ID file {}", install_id_file.display())
+            })?;
+            let settings = std::fs::read_to_string(&settings_file).with_context(|| {
+                format!("read official settings file {}", settings_file.display())
+            })?;
             let audit = earnapp::audit_windows_install(
                 &install_id,
                 &settings,
                 &expected_app_version,
             )?;
             eprintln!(
-                "Local-only audit: account values are redacted; no request is sent to EarnApp.                 provisioning_confirmed_for_version is inferred from the desktop app's persisted install_version."
+                "Local-only audit: account values are redacted; no request is sent to EarnApp.\n\
+                 provisioning_confirmed_for_version is inferred from the desktop app's persisted install_version."
             );
             println!("{}", serde_json::to_string_pretty(&audit)?);
         }
