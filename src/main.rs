@@ -186,6 +186,9 @@ async fn main() -> Result<()> {
         }
         Command::EarnappBandwidthLink { node_id } => {
             let url = earnapp::bandwidth_registration_url(&node_id)?;
+            eprintln!(
+                "Note: this is a bandwidth-device link formatter only; it does not provision or register a device and does not enroll CPU/GPU compute."
+            );
             println!("{url}");
         }
         Command::EarnappWindowsDeviceLink {
@@ -202,6 +205,9 @@ async fn main() -> Result<()> {
                 }
                 _ => bail!("provide exactly one of --device-id or --install-id-file"),
             };
+            eprintln!(
+                "Note: candidate account-link URL only; the official app's provisioning and account flow are separate. This does not enroll a third-party Linux CPU/GPU worker."
+            );
             println!("{url}");
         }
         Command::Connect {
