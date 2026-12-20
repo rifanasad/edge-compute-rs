@@ -73,6 +73,13 @@ The helper includes GenAI model-loading and generation entry points, but the ins
 
 The inspected Windows worker cannot be launched directly on Linux. Its PE format, Windows imports, DXGI integration, CUDA/DirectML dispatch, and helper DLL loading are tied to the Windows runtime.
 
+The independent Linux ONNX CPU path has now passed a synthetic Relu smoke test
+on x86_64 using the system ONNX Runtime 1.21.0 library and the checked-in
+fixture described in [ONNX_RUNTIME_TEST.md](ONNX_RUNTIME_TEST.md). The test
+returned the expected tensor [1.0, 0.0]. The runtime emitted duplicate
+operator-schema registration warnings during initialization, so those
+warnings remain an operational diagnostic to investigate.
+
 The repository already has independent Linux building blocks:
 
 | Capability | Current project implementation | Gap versus the inspected Windows worker |

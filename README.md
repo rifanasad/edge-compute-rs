@@ -196,4 +196,4 @@ EarnApp task/earnings reporting. The inspected Linux 1.665.73 Node worker uses
 sdk-node- IDs for its bandwidth peer; it is not evidence of a Linux CPU/GPU
 compute worker.
 
-The ONNX binding is optional and uses the ort Rust wrapper. The native runtime and compatible execution-provider dependencies must be installed separately. Actual model inference has not yet been verified against an installed native runtime and a known-good ONNX model on target hardware.
+The ONNX binding is optional and uses the ort Rust wrapper with the ONNX Runtime 1.21 C API baseline. A tiny synthetic Relu model has been executed successfully against ONNX Runtime 1.21.0 on x86_64 Linux. Production model compatibility, large-model performance, ARM64 runtime execution and GPU inference still require target-specific validation. See [docs/ONNX_RUNTIME_TEST.md](docs/ONNX_RUNTIME_TEST.md).

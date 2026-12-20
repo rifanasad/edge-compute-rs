@@ -50,7 +50,7 @@ Official reference: [Installation instructions and hardware/software requirement
 | GPU compute | Partial: optional WGPU compute kernel; compile and hardware-runtime validation still required |
 | Account/device linking to EarnApp | Offline formatters for existing bandwidth and Windows IDs; no account provisioning or authorized EarnApp API |
 | Bandwidth-sharing tunnel/relay | Not implemented |
-| CPU inference / small GenAI | Partial: optional ONNX Runtime CPU binding; actual model/runtime test pending |
+| CPU inference / small GenAI | Partial: optional ONNX Runtime CPU binding; synthetic Relu smoke test passed on x86_64 with ORT 1.21.0; production models and small GenAI still pending |
 | GPU inference | Partial: optional ONNX CUDA EP binding; requires compatible Linux ONNX Runtime/CUDA/cuDNN at runtime |
 | WGPU kernels | Optional Vulkan/GLES kernels; not equivalent to DirectML or ONNX GPU inference |
 | DirectML | Windows-only path identified in static audit; not implemented on Linux |
