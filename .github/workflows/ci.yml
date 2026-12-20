@@ -29,6 +29,8 @@ jobs:
         run: cargo test --locked --all-targets
       - name: Check optional GPU backend
         run: cargo check --locked --features gpu-wgpu
+      - name: Test GPU adapter classification without requiring a physical GPU
+        run: cargo test --locked --lib --features gpu-wgpu
       - name: Check optional ONNX CPU runtime
         run: cargo check --locked --features onnx-runtime
       - name: Check optional ONNX CUDA runtime adapter
