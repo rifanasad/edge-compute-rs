@@ -10,7 +10,7 @@ This repository is an independent compute runtime. It is not an official EarnApp
 - Linux CPU, RAM, cgroup CPU quota and cgroup memory-limit awareness.
 - Resource gate before requesting work.
 - Bounded CPU matrix-multiplication worker.
-- Optional WGPU compute backend for Vulkan / GLES.
+- Optional WGPU compute backend for Vulkan / GLES; CPU software adapters such as llvmpipe are excluded from GPU execution.
 - Optional ONNX Runtime inference (dynamic native runtime).
 - SHA-256-verified local model import and private cache with size quotas.
 - HTTPS controller connection with bearer-token authentication.
@@ -86,7 +86,7 @@ Linux. See [docs/EARNAPP_LINKING.md](docs/EARNAPP_LINKING.md) and
 
 ## Commands
 
-Inspect hardware and resource limits:
+Inspect hardware, resource limits, whether WGPU was compiled in, and enumerated adapter types (`non_cpu_adapter` distinguishes CPU software renderers):
 
 ~~~sh
 ./target/release/edge-compute status

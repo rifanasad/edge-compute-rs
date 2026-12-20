@@ -85,7 +85,7 @@ The repository already has independent Linux building blocks:
 | Capability | Current project implementation | Gap versus the inspected Windows worker |
 |---|---|---|
 | CPU execution | Bounded Rust CPU compute | Workload is currently a test matrix task, not provider-supplied AI task types |
-| GPU compute kernels | Optional WGPU Vulkan/GLES backend | This is not ONNX model inference and is not DirectML |
+| GPU compute kernels | Optional WGPU Vulkan/GLES backend; CPU software adapters are inventory-only | This is not ONNX model inference and is not DirectML |
 | ONNX CPU inference | Optional ONNX Runtime binding | Needs an installed compatible Linux runtime and real-model execution tests |
 | ONNX CUDA inference | Optional CUDA Execution Provider build | Requires compatible Linux ONNX Runtime, CUDA, and cuDNN libraries |
 | DirectML | Not applicable to native Linux builds | DirectML is a Windows execution path; do not label WGPU as DirectML |
@@ -95,7 +95,7 @@ The repository already has independent Linux building blocks:
 
 The next legitimate Linux engineering milestone is to make the independent Linux worker production-ready for CPU and ONNX inference: validate real ONNX models on the target architecture, add cancellation/deadlines and per-task resource limits, expose accurate CPU/GPU capability inventory, and keep provider integration behind a documented/authorized adapter boundary.
 
-A Linux WGPU adapter is not equivalent to the Windows DirectML backend. Likewise, compiling the ONNX CUDA feature does not prove a working CUDA runtime on a target device; the required native libraries and a compatible GPU must be present and tested.
+A Linux WGPU adapter is not equivalent to the Windows DirectML backend. The worker also excludes WGPU adapters reported as `DeviceType::Cpu` (for example, llvmpipe/lavapipe) from GPU task execution; an `auto` task falls back to CPU and records the CPU backend instead of misreporting software rendering as GPU acceleration. Likewise, compiling the ONNX CUDA feature does not prove a working CUDA runtime on a target device; the required native libraries and a compatible GPU must be present and tested.
 
 ## Evidence limits
 

@@ -8,6 +8,8 @@ pub struct GpuInfo {
     pub device_type: String,
     pub vendor_id: u32,
     pub device_id: u32,
+    /// False for software adapters such as Mesa llvmpipe.
+    pub non_cpu_adapter: bool,
 }
 
 #[cfg(feature = "gpu-wgpu")]
@@ -23,6 +25,7 @@ pub fn list_adapters() -> Vec<GpuInfo> {
                 device_type: format!("{:?}", info.device_type),
                 vendor_id: info.vendor,
                 device_id: info.device,
+                non_cpu_adapter: adapter_priority(&info.device_type).is_some(),
             }
         })
         .collect()
@@ -31,6 +34,17 @@ pub fn list_adapters() -> Vec<GpuInfo> {
 #[cfg(not(feature = "gpu-wgpu"))]
 pub fn list_adapters() -> Vec<GpuInfo> {
     Vec::new()
+}
+
+#[cfg(feature = "gpu-wgpu")]
+fn adapter_priority(device_type: &wgpu::DeviceType) -> Option<u8> {
+    match device_type {
+        wgpu::DeviceType::DiscreteGpu => Some(3),
+        wgpu::DeviceType::IntegratedGpu => Some(2),
+        wgpu::DeviceType::VirtualGpu | wgpu::DeviceType::Other => Some(1),
+        // CPU-backed adapters (e.g. llvmpipe / lavapipe) are not GPU execution.
+        wgpu::DeviceType::Cpu => None,
+    }
 }
 
 #[cfg(feature = "gpu-wgpu")]
@@ -43,14 +57,18 @@ pub async fn matmul(n: usize, a: &[f32], b: &[f32]) -> Result<Vec<f32>> {
 
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let adapter = instance
-        .request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            force_fallback_adapter: false,
-            compatible_surface: None,
-            apply_limit_buckets: false,
-        })
+        .enumerate_adapters(wgpu::Backends::all())
         .await
-        .context("no compatible WGPU adapter found")?;
+        .into_iter()
+        .filter_map(|adapter| {
+            let priority = adapter_priority(&adapter.get_info().device_type)?;
+            Some((priority, adapter))
+        })
+        .max_by_key(|(priority, _)| *priority)
+        .map(|(_, adapter)| adapter)
+        .context(
+            "no non-CPU WGPU adapter found; software adapters are excluded from GPU execution",
+        )?;
 
     let (device, queue) = adapter
         .request_device(&wgpu::DeviceDescriptor::default())
@@ -132,7 +150,7 @@ pub async fn matmul(n: usize, a: &[f32], b: &[f32]) -> Result<Vec<f32>> {
         });
         pass.set_pipeline(&pipeline);
         pass.set_bind_group(0, &bind_group, &[]);
-        let groups = ((n + 7) / 8) as u32;
+        let groups = n.div_ceil(8) as u32;
         pass.dispatch_workgroups(groups, groups, 1);
     }
     encoder.copy_buffer_to_buffer(&output_buffer, 0, &readback, 0, output_size);
@@ -194,3 +212,21 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     matrix_out[row * n + column] = sum;
 }
 "#;
+
+#[cfg(all(test, feature = "gpu-wgpu"))]
+mod tests {
+    use super::adapter_priority;
+
+    #[test]
+    fn rejects_cpu_software_adapters_for_gpu_execution() {
+        assert_eq!(adapter_priority(&wgpu::DeviceType::Cpu), None);
+    }
+
+    #[test]
+    fn prefers_discrete_then_integrated_gpu_adapters() {
+        assert_eq!(adapter_priority(&wgpu::DeviceType::DiscreteGpu), Some(3));
+        assert_eq!(adapter_priority(&wgpu::DeviceType::IntegratedGpu), Some(2));
+        assert_eq!(adapter_priority(&wgpu::DeviceType::VirtualGpu), Some(1));
+        assert_eq!(adapter_priority(&wgpu::DeviceType::Other), Some(1));
+    }
+}

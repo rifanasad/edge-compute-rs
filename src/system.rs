@@ -19,6 +19,7 @@ pub struct SystemSnapshot {
     pub total_memory_mb: Option<u64>,
     pub load_average_1m: Option<f64>,
     pub gpus: Vec<GpuInfo>,
+    pub wgpu_backend_compiled: bool,
 }
 
 #[derive(Debug)]
@@ -46,6 +47,7 @@ pub fn snapshot() -> Result<SystemSnapshot> {
         total_memory_mb,
         load_average_1m: load_average_1m(),
         gpus: gpu::list_adapters(),
+        wgpu_backend_compiled: cfg!(feature = "gpu-wgpu"),
     })
 }
 
