@@ -40,6 +40,25 @@ https://earnapp.com/r/sdk-win-<persisted-install-id>
 
 Alternatively, pass the complete existing ID directly with `--device-id sdk-win-<32-hex>`. Do not substitute a random UUID or an Android/Node bandwidth ID. This helper only proves deterministic URL construction from the selected file; it cannot prove that the desktop app's private provisioning step completed or that EarnApp has associated the device with an account. Open the printed link while signed into the intended EarnApp account and check the account/device page for the result.
 
+## Why earnapp-rs can make a server-accepted link, but does not make a Windows CPU/GPU link
+
+The sibling repository [`rifanasad/earnapp-rs`](https://github.com/rifanasad/earnapp-rs) implements a different, observed Linux **Node/bandwidth** registration flow. Its implementation:
+
+1. creates a cryptographically random `sdk-node-<32-hex>` identity;
+2. sends the Node registration payload to the observed `POST /install_device` endpoint using the Node SDK version/app ID and Linux platform metadata;
+3. accepts registration only after HTTP 200 **and** a JSON body that confirms `ok` or `preinstall`;
+4. persists the accepted `sdk-node` identity and its `https://earnapp.com/r/sdk-node-...` association URL.
+
+Relevant implementation references in that repository:
+- [ID generation and validation](https://github.com/rifanasad/earnapp-rs/blob/main/src/data.rs#L325-L342)
+- [Node registration request and response validation](https://github.com/rifanasad/earnapp-rs/blob/main/src/client.rs#L93-L220)
+- [Node registration command](https://github.com/rifanasad/earnapp-rs/blob/main/src/commands.rs#L39-L84)
+- [Node wire contract](https://github.com/rifanasad/earnapp-rs/blob/main/docs/PROTOKOL.md#3-registrasi-node)
+
+This is meaningful evidence that a server-confirmed **Node/bandwidth** link can be created. It is not evidence that the same payload provisions a Windows desktop installation. The observed Node flow sends a Node app ID and Linux/ARM metadata; it does not create the Windows app's `sdk-win` identity, install record, Windows hardware identity, consent state, or distributed-compute worker enrollment.
+
+The sibling project also explicitly records that compute/earning workload is not implemented. Do not copy its `sdk-node` registration into this project's Windows path, relabel an `sdk-node` as `sdk-win`, or interpret a successful Node link as CPU/GPU enrollment.
+
 ## Evidence recovered from Windows 1.764.57
 
 The installer earnapp-setup-1.764.57.exe was verified against SHA-256:
