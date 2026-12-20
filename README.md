@@ -88,7 +88,9 @@ an existing Windows app ID used by the CPU/GPU-capable desktop client:
 ~~~
 
 This command accepts either an existing `sdk-win-` ID or the raw persisted
-`lum_sdk_install_id` file from an official Windows installation. Windows
+`lum_sdk_install_id` file from an official Windows installation. For the
+file-based mode, the official trailing colon is required; the desktop app
+treats a missing colon as a corrupt install-ID file. Windows
 1.764.57 passes that same ID to its distributed-compute SDK, but the official
 app provisions the installation before opening its account-link URL. The Rust
 formatter validates and constructs the URL; it does not create or provision
@@ -106,6 +108,15 @@ the same official Windows installation, then run:
 ./target/release/edge-compute earnapp-windows-inspect \
   --install-id-file ./lum_sdk_install_id \
   --settings-file ./earnapp.settings
+~~~
+
+A read-only PowerShell helper can inspect the currently running
+official installation directly, resolve its SHA-1-specific BrightData data
+directory, and print the same redacted status without copying the settings
+file:
+
+~~~powershell
+powershell -NoProfile -File .\\scripts\\inspect-earnapp-windows-install.ps1
 ~~~
 
 The command reports whether the saved app version matches, whether the account
