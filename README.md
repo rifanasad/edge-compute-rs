@@ -42,6 +42,9 @@ Optional CPU ONNX Runtime binding:
 cargo build --locked --release --features onnx-runtime
 ~~~
 
+See [docs/ONNX_RUNTIME_TEST.md](docs/ONNX_RUNTIME_TEST.md) for a repeatable
+CPU inference smoke test using the tiny checked-in ONNX fixture.
+
 Optional CUDA Execution Provider binding:
 
 ~~~sh
