@@ -196,7 +196,10 @@ installer and extracted executables are not published as repository artifacts.
 Static analysis identified the Windows distributed-compute worker, the GenAI
 helper, CUDA/DirectML selection, CPU fallback, and the shared Windows app ID
 used by the account-link flow and compute SDK. Details and exact file hashes
-are in [docs/WINDOWS_CPU_GPU_RUNTIME.md](docs/WINDOWS_CPU_GPU_RUNTIME.md).
+are in [docs/WINDOWS_CPU_GPU_RUNTIME.md](docs/WINDOWS_CPU_GPU_RUNTIME.md). The
+installation-provisioning, account-link, consent, and native compute-worker
+startup sequence is documented in the [offline executable reverse-engineering
+audit](docs/WINDOWS_EXECUTABLE_REVERSE_ENGINEERING.md).
 
 ## Current limitations
 
