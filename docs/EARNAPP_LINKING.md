@@ -11,7 +11,8 @@ The same sdk-win ID is passed to distributed_compute_sdk.exe --uuid. Therefore t
 The Rust CLI has two strictly distinct offline formatters:
 
 - earnapp-bandwidth-link --node-id <ID> accepts existing Android/Node bandwidth IDs (sdk-android- and sdk-node-).
-- earnapp-windows-device-link --device-id <ID> accepts an existing Windows app ID (sdk-win-).
+- `earnapp-windows-device-link --device-id <ID>` accepts an existing Windows app ID (`sdk-win-`).
+- `earnapp-windows-device-link --install-id-file <FILE>` reads the raw GUID from the official Windows app's persisted `lum_sdk_install_id` file.
 
 Neither command creates an EarnApp identity, provisions the device, signs in, or proves server acceptance.
 
@@ -20,7 +21,8 @@ Neither command creates an EarnApp identity, provisions the device, signs in, or
 The least ambiguous input is the existing `lum_sdk_install_id` file created by the official Windows app. Launch the official EarnApp desktop app and let its normal startup/installation checks finish first. From PowerShell, locate candidate files:
 
 ~~~powershell
-Get-ChildItem "$env:ProgramData\\BrightData" -Filter lum_sdk_install_id -File -Recurse -ErrorAction SilentlyContinue |
+$root = Join-Path $env:ProgramData "BrightData"
+Get-ChildItem -LiteralPath $root -Filter lum_sdk_install_id -File -Recurse -ErrorAction SilentlyContinue |
   Select-Object -ExpandProperty FullName
 ~~~
 
