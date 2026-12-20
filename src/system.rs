@@ -148,12 +148,7 @@ fn cgroup_memory_info() -> Option<(u64, u64)> {
             }
         }
 
-        best.map(|(available, total)| {
-            (
-                available / 1024 / 1024,
-                total / 1024 / 1024,
-            )
-        })
+        best.map(|(available, total)| (available / 1024 / 1024, total / 1024 / 1024))
     }
     #[cfg(not(target_os = "linux"))]
     {
@@ -375,11 +370,13 @@ fn cgroup_hierarchies(controller: &str) -> Vec<(String, Vec<PathBuf>)> {
 
     for mount in mounts {
         let membership = if mount.fs_type == "cgroup2" {
-            memberships.iter().find(|entry| entry.controllers.is_empty())
+            memberships
+                .iter()
+                .find(|entry| entry.controllers.is_empty())
         } else if mount.fs_type == "cgroup" && mount.controllers.iter().any(|v| v == controller) {
-            memberships.iter().find(|entry| {
-                entry.controllers.iter().any(|value| value == controller)
-            })
+            memberships
+                .iter()
+                .find(|entry| entry.controllers.iter().any(|value| value == controller))
         } else {
             None
         };
@@ -387,11 +384,9 @@ fn cgroup_hierarchies(controller: &str) -> Vec<(String, Vec<PathBuf>)> {
         let Some(membership) = membership else {
             continue;
         };
-        let Some(current) = resolve_cgroup_directory(
-            &mount.root,
-            &mount.mount_point,
-            &membership.path,
-        ) else {
+        let Some(current) =
+            resolve_cgroup_directory(&mount.root, &mount.mount_point, &membership.path)
+        else {
             continue;
         };
         let paths = cgroup_ancestor_paths(&current, &mount.mount_point);
@@ -648,8 +643,14 @@ mod tests {
             memberships[0].path,
             PathBuf::from("/user.slice/user-1000.slice/session-2.scope")
         );
-        assert!(memberships[1].controllers.iter().any(|value| value == "cpu"));
-        assert!(memberships[2].controllers.iter().any(|value| value == "memory"));
+        assert!(memberships[1]
+            .controllers
+            .iter()
+            .any(|value| value == "cpu"));
+        assert!(memberships[2]
+            .controllers
+            .iter()
+            .any(|value| value == "memory"));
     }
 
     #[test]
@@ -661,7 +662,10 @@ mod tests {
 
         assert_eq!(mounts.len(), 2);
         assert_eq!(mounts[0].fs_type, "cgroup2");
-        assert_eq!(mounts[1].mount_point, PathBuf::from("/sys/fs/cgroup/cpu set"));
+        assert_eq!(
+            mounts[1].mount_point,
+            PathBuf::from("/sys/fs/cgroup/cpu set")
+        );
         assert!(mounts[1].controllers.iter().any(|value| value == "cpu"));
         assert_eq!(decode_mount_field("/sys/a\\040b\\134c"), "/sys/a b\\c");
     }
