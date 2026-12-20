@@ -66,7 +66,9 @@ pub async fn matmul(n: usize, a: &[f32], b: &[f32]) -> Result<Vec<f32>> {
         })
         .max_by_key(|(priority, _)| *priority)
         .map(|(_, adapter)| adapter)
-        .context("no non-CPU WGPU adapter found; software adapters are excluded from GPU execution")?;
+        .context(
+            "no non-CPU WGPU adapter found; software adapters are excluded from GPU execution",
+        )?;
 
     let (device, queue) = adapter
         .request_device(&wgpu::DeviceDescriptor::default())
