@@ -11,9 +11,34 @@ The same sdk-win ID is passed to distributed_compute_sdk.exe --uuid. Therefore t
 The Rust CLI has two strictly distinct offline formatters:
 
 - earnapp-bandwidth-link --node-id <ID> accepts existing Android/Node bandwidth IDs (sdk-android- and sdk-node-).
-- earnapp-windows-device-link --device-id <ID> accepts an existing Windows app ID (sdk-win-).
+- `earnapp-windows-device-link --device-id <ID>` accepts an existing Windows app ID (`sdk-win-`).
+- `earnapp-windows-device-link --install-id-file <FILE>` reads the raw GUID from the official Windows app's persisted `lum_sdk_install_id` file.
 
 Neither command creates an EarnApp identity, provisions the device, signs in, or proves server acceptance.
+
+## Generate the URL from the official Windows installation
+
+The least ambiguous input is the existing `lum_sdk_install_id` file created by the official Windows app. Launch the official EarnApp desktop app and let its normal startup/installation checks finish first. From PowerShell, locate candidate files:
+
+~~~powershell
+$root = Join-Path $env:ProgramData "BrightData"
+Get-ChildItem -LiteralPath $root -Filter lum_sdk_install_id -File -Recurse -ErrorAction SilentlyContinue |
+  Select-Object -ExpandProperty FullName
+~~~
+
+If more than one file is found, use the file belonging to the active EarnApp installation. Copy that file to the Linux machine running this Rust program, then execute:
+
+~~~sh
+./edge-compute earnapp-windows-device-link --install-id-file ./lum_sdk_install_id
+~~~
+
+The command reads the persisted 32-hex GUID (including the official app's optional trailing colon), validates it, adds the observed `sdk-win-` prefix, and prints:
+
+~~~text
+https://earnapp.com/r/sdk-win-<persisted-install-id>
+~~~
+
+Alternatively, pass the complete existing ID directly with `--device-id sdk-win-<32-hex>`. Do not substitute a random UUID or an Android/Node bandwidth ID. This helper only proves deterministic URL construction from the selected file; it cannot prove that the desktop app's private provisioning step completed or that EarnApp has associated the device with an account. Open the printed link while signed into the intended EarnApp account and check the account/device page for the result.
 
 ## Evidence recovered from Windows 1.764.57
 

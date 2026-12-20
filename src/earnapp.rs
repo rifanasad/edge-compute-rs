@@ -36,6 +36,23 @@ pub fn bandwidth_registration_url(node_id: &str) -> Result<Url> {
     Ok(url)
 }
 
+/// Build a Windows account-link URL from the raw install ID stored by the official app.
+///
+/// The inspected Windows app stores a 32-character GUID followed by a colon
+/// in its `lum_sdk_install_id` file. This converts only that persisted value
+/// into the documented `sdk-win-<guid>` shape; it does not provision it.
+pub fn windows_device_registration_url_from_install_id(raw: &str) -> Result<Url> {
+    let install_id = raw.trim();
+    let install_id = install_id.strip_suffix(':').unwrap_or(install_id);
+    if install_id.len() != NODE_ID_HEX_LEN
+        || !install_id.bytes().all(|byte| byte.is_ascii_hexdigit())
+    {
+        bail!("install ID file must contain exactly 32 hexadecimal characters, optionally followed by a colon");
+    }
+
+    windows_device_registration_url(&format!("{WINDOWS_DEVICE_ID_PREFIX}{install_id}"))
+}
+
 /// Build the Windows EarnApp account-link URL from an existing Windows app ID.
 ///
 /// Static inspection of EarnApp Windows 1.764.57 shows that the desktop app
@@ -95,6 +112,35 @@ mod tests {
             url.as_str(),
             "https://earnapp.com/r/sdk-win-0123456789abcdef0123456789abcdef"
         );
+    }
+
+    #[test]
+    fn builds_windows_link_from_official_persisted_install_id_file_value() {
+        let url = super::windows_device_registration_url_from_install_id(
+            "0123456789abcdef0123456789abcdef:\r\n",
+        )
+        .expect("valid persisted install ID");
+        assert_eq!(
+            url.as_str(),
+            "https://earnapp.com/r/sdk-win-0123456789abcdef0123456789abcdef"
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_or_prefixed_install_id_file_values() {
+        assert!(super::windows_device_registration_url_from_install_id("short:").is_err());
+        assert!(super::windows_device_registration_url_from_install_id(
+            "0123456789abcdef0123456789abcdef::"
+        )
+        .is_err());
+        assert!(super::windows_device_registration_url_from_install_id(
+            "sdk-win-0123456789abcdef0123456789abcdef"
+        )
+        .is_err());
+        assert!(super::windows_device_registration_url_from_install_id(
+            "0123456789abcdef0123456789abcdeg:"
+        )
+        .is_err());
     }
 
     #[test]

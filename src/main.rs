@@ -1,4 +1,4 @@
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
 use edge_compute::{compute, earnapp, gpu, model, provider, system};
 use serde::Serialize;
@@ -41,12 +41,22 @@ enum Command {
         #[arg(long)]
         node_id: String,
     },
-    /// Build the candidate account-link URL for an existing Windows EarnApp device ID.
-    /// The same Windows ID is passed to its distributed-compute SDK.
+    /// Build a candidate account-link URL from an existing Windows ID or its official install-ID file.
     #[command(name = "earnapp-windows-device-link")]
     EarnappWindowsDeviceLink {
-        #[arg(long)]
-        device_id: String,
+        #[arg(
+            long,
+            conflicts_with = "install_id_file",
+            required_unless_present = "install_id_file"
+        )]
+        device_id: Option<String>,
+        #[arg(
+            long,
+            value_name = "FILE",
+            conflicts_with = "device_id",
+            required_unless_present = "device_id"
+        )]
+        install_id_file: Option<PathBuf>,
     },
     /// Connect to a compatible, self-hosted Edge Compute Protocol v1 controller.
     Connect {
@@ -178,8 +188,20 @@ async fn main() -> Result<()> {
             let url = earnapp::bandwidth_registration_url(&node_id)?;
             println!("{url}");
         }
-        Command::EarnappWindowsDeviceLink { device_id } => {
-            let url = earnapp::windows_device_registration_url(&device_id)?;
+        Command::EarnappWindowsDeviceLink {
+            device_id,
+            install_id_file,
+        } => {
+            let url = match (device_id, install_id_file) {
+                (Some(device_id), None) => earnapp::windows_device_registration_url(&device_id)?,
+                (None, Some(path)) => {
+                    let raw = std::fs::read_to_string(&path).with_context(|| {
+                        format!("read official install ID file {}", path.display())
+                    })?;
+                    earnapp::windows_device_registration_url_from_install_id(&raw)?
+                }
+                _ => bail!("provide exactly one of --device-id or --install-id-file"),
+            };
             println!("{url}");
         }
         Command::Connect {
