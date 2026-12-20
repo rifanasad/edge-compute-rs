@@ -32,7 +32,7 @@ If more than one file is found, use the file belonging to the active EarnApp ins
 ./edge-compute earnapp-windows-device-link --install-id-file ./lum_sdk_install_id
 ~~~
 
-The command reads the persisted 32-hex GUID (including the official app's optional trailing colon), validates it, adds the observed `sdk-win-` prefix, and prints:
+The command reads the persisted 32-hex GUID followed by the required colon, validates it, adds the observed `sdk-win-` prefix, and prints. The official app treats a missing colon as a corrupt ID file and creates a new GUID, so the Rust helper rejects that state:
 
 ~~~text
 https://earnapp.com/r/sdk-win-<persisted-install-id>
@@ -60,6 +60,18 @@ Copy the settings file from the **same Windows installation** as
 
 The expected desktop version defaults to `1.764.57`; override it with
 `--expected-app-version` only when auditing a different verified installer.
+For Windows, the repository also includes a read-only helper that resolves
+the correct `BrightData\\<sha1-install-path>` directory from the currently
+running `earnapp.exe`, then inspects its ID/settings without copying the
+settings file elsewhere:
+
+~~~powershell
+powershell -NoProfile -File .\\scripts\\inspect-earnapp-windows-install.ps1
+~~~
+
+The helper requires exactly one running `earnapp.exe` process and refuses
+ambiguous or malformed install-ID files. It derives the data-directory hash
+using the same UTF-8 SHA-1 path calculation found in `SdkInstallId.SdkDataDir`.
 The output includes the account-link URL and redacted status metadata only.
 The command does not print or transmit email, user ID, or other settings.
 
