@@ -67,11 +67,8 @@ fn windows_inspect_reads_local_install_files_and_redacts_account_values() {
 
     let install_id_file = directory.join("lum_sdk_install_id");
     let settings_file = directory.join("earnapp.settings");
-    std::fs::write(
-        &install_id_file,
-        "0123456789abcdef0123456789abcdef:\n",
-    )
-    .expect("write install ID fixture");
+    std::fs::write(&install_id_file, "0123456789abcdef0123456789abcdef:\n")
+        .expect("write install ID fixture");
     std::fs::write(
         &settings_file,
         concat!(
@@ -106,9 +103,7 @@ fn windows_inspect_reads_local_install_files_and_redacts_account_values() {
     assert!(stdout.contains("\"provisioning_confirmed_for_version\": true"));
     assert!(stdout.contains("\"account_link_recorded\": true"));
     assert!(stdout.contains("\"local_cpu_gpu_preconditions_met\": true"));
-    assert!(stdout.contains(
-        "https://earnapp.com/r/sdk-win-0123456789abcdef0123456789abcdef"
-    ));
+    assert!(stdout.contains("https://earnapp.com/r/sdk-win-0123456789abcdef0123456789abcdef"));
     assert!(!stdout.contains("private@example.invalid"));
     assert!(!stdout.contains("private-user-id"));
 }
