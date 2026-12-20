@@ -134,7 +134,7 @@ fn host_memory_info() -> (Option<u64>, Option<u64>) {
 fn cgroup_memory_info() -> Option<(u64, u64)> {
     #[cfg(target_os = "linux")]
     {
-        let mut best = None;
+        let mut best: Option<(u64, u64)> = None;
 
         for (fs_type, paths) in cgroup_hierarchies("memory") {
             let unified = fs_type == "cgroup2";
@@ -157,7 +157,7 @@ fn cgroup_memory_info() -> Option<(u64, u64)> {
 }
 
 fn effective_memory_for_paths(paths: &[PathBuf], unified: bool) -> Option<(u64, u64)> {
-    let mut best = None;
+    let mut best: Option<(u64, u64)> = None;
 
     for path in paths {
         let Some((limit, usage)) = memory_limit_usage(path, unified) else {
@@ -205,7 +205,7 @@ fn parse_memory_limit(raw: &str) -> Option<u64> {
 fn cgroup_cpu_quota() -> Option<usize> {
     #[cfg(target_os = "linux")]
     {
-        let mut minimum_ratio = None;
+        let mut minimum_ratio: Option<f64> = None;
 
         for (fs_type, paths) in cgroup_hierarchies("cpu") {
             let unified = fs_type == "cgroup2";
