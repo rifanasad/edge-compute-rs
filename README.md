@@ -133,8 +133,8 @@ Press Ctrl-C for graceful shutdown. Plain HTTP is accepted only for loopback con
 ## Resource safeguards
 
 - Remote jobs are not requested when normalized one-minute system load exceeds the configured threshold.
-- Available memory uses the lower of host MemAvailable and cgroup memory headroom when a cgroup limit is present.
-- CPU workers are constrained by the available parallelism/cgroup CPU quota and capped at eight threads.
+- Available memory is bounded by host MemAvailable and the tightest applicable cgroup memory headroom across the current group and its ancestors (cgroup v1/v2).
+- CPU workers respect available parallelism, the effective cpuset, and the tightest ancestor CPU quota; the worker pool is capped at eight threads.
 - Remote matrix jobs are limited to 128 × 128.
 - ONNX input tensors are limited to 131,072 F32 elements and 8 dimensions; output is limited to 65,536 elements.
 - The model cache permits at most 512 MiB per model and 1 GiB total.
